@@ -1,177 +1,35 @@
-# Resolve react_native_pods.rb with node (works with hoisted node_modules)
-require Pod::Executable.execute_command(
-  'node',
-  ['-p', 'require.resolve("react-native/scripts/react_native_pods.rb", {paths: [process.argv[1]]})', __dir__]
-).strip
+# Resolve react_native_pods.rb with node to allow for hoisting
+require Pod::Executable.execute_command('node', ['-p',
+  'require.resolve(
+    "react-native/scripts/react_native_pods.rb",
+    {paths: [process.argv[1]]},
+  )', __dir__]).strip
 
-# Expo autolinking for bare workflow
-expo_autolinking_script = Pod::Executable.execute_command(
-  'node',
-  ['-p', 'require.resolve("expo/package.json", {paths: [process.argv[1], process.cwd(), process.cwd() + "/.."]})', __dir__]
-).strip
-require File.join(File.dirname(expo_autolinking_script), 'scripts/autolinking')
-
-$RNFirebaseAsStaticFramework = true
-ENV['RCT_NEW_ARCH_ENABLED'] = '0'
-
-platform :ios, '15.1'
+platform :ios, min_ios_version_supported
 prepare_react_native_project!
 
-target 'faleyna' do
-  use_expo_modules!
+linkage = ENV['USE_FRAMEWORKS']
+if linkage != nil
+  Pod::UI.puts "Configuring Pod with #{linkage}ally linked Frameworks".green
+  use_frameworks! :linkage => linkage.to_sym
+end
 
+target 'faleyna' do
   config = use_native_modules!
-  use_frameworks! linkage: :static
 
   use_react_native!(
     :path => config[:reactNativePath],
+    # An absolute path to your application root.
     :app_path => "#{Pod::Config.instance.installation_root}/.."
   )
 
   post_install do |installer|
+    # https://github.com/facebook/react-native/blob/main/packages/react-native/scripts/react_native_pods.rb#L197-L202
     react_native_post_install(
       installer,
       config[:reactNativePath],
-      :mac_catalyst_enabled => false
+      :mac_catalyst_enabled => false,
+      # :ccache_enabled => true
     )
-
-    rn_root = File.expand_path(config[:reactNativePath], Pod::Config.instance.installation_root)
-    react_common = File.join(rn_root, 'ReactCommon')
-    react_common_dest = File.join(installer.sandbox.root, 'Headers', 'Public', 'ReactCommon', 'ReactCommon')
-    react_core_react_dest = File.join(installer.sandbox.root, 'Headers', 'Public', 'React-Core', 'React')
-    react_public_dest = File.join(installer.sandbox.root, 'Headers', 'Public', 'React')
-    fabric_root = File.join(rn_root, 'React', 'Fabric')
-    fabric_mounting = File.join(fabric_root, 'Mounting')
-    fabric_surface = File.join(fabric_root, 'Surface')
-    react_root = File.join(rn_root, 'React')
-    react_core_header_root = File.join(installer.sandbox.root, 'Headers', 'Public', 'React-Core', 'React')
-
-    # RN new-architecture codegen output (Props.h for react-native-screens, etc.): ios/build/generated/ios
-    codegen_generated_ios = File.join(Pod::Config.instance.installation_root, 'build', 'generated', 'ios')
-
-    universal_headers = [
-      '$(inherited)',
-      '$(PODS_ROOT)/Headers/Public',
-      '$(PODS_ROOT)/Headers/Private',
-      '"${PODS_CONFIGURATION_BUILD_DIR}/**"',
-      # So #import <react/renderer/components/rnscreens/Props.h> resolves when RCT_NEW_ARCH_ENABLED=0
-      "\"#{codegen_generated_ios}\"",
-      '$(PODS_ROOT)/../build/generated/ios',
-      '$(PODS_ROOT)/React-Core/React',
-      '$(PODS_ROOT)/React-Core/React/Fabric',
-      '$(PODS_ROOT)/React-Core/React/Fabric/Mounting',
-      "\"#{react_common}\"",
-      "\"#{File.join(react_common, 'runtimeexecutor')}\"",
-      "\"#{File.join(react_common, 'runtimeexecutor', 'ReactCommon')}\"",
-      '"${PODS_CONFIGURATION_BUILD_DIR}/ReactCommon/ReactCommon.framework/Headers"',
-      '$(PODS_ROOT)/Headers/Public/React',
-      "\"#{react_root}\"",
-      "\"#{fabric_root}\"",
-      "\"#{fabric_mounting}\"",
-      "\"#{fabric_surface}\""
-    ].join(' ')
-
-    installer.pods_project.targets.each do |t|
-      t.build_configurations.each do |cfg|
-        cfg.build_settings['IPHONEOS_DEPLOYMENT_TARGET'] = '15.1'
-        cfg.build_settings['CLANG_ALLOW_NON_MODULAR_INCLUDES_IN_FRAMEWORK_MODULES'] = 'YES'
-        cfg.build_settings['HEADER_SEARCH_PATHS'] = "#{universal_headers} $(inherited)"
-        cfg.build_settings['SWIFT_STRICT_CONCURRENCY'] = 'minimal'
-        cfg.build_settings['SWIFT_TREAT_WARNINGS_AS_ERRORS'] = 'NO'
-        cfg.build_settings['OTHER_SWIFT_FLAGS'] = [
-          cfg.build_settings['OTHER_SWIFT_FLAGS'] || '',
-          # Force Swift 6 concurrency checking to "minimal" for pods.
-          # This avoids build-stopping errors like "sending ... risks causing data races".
-          '-Xfrontend', '-strict-concurrency=minimal'
-        ].join(' ').strip
-        cfg.build_settings['OTHER_CFLAGS'] = [
-          cfg.build_settings['OTHER_CFLAGS'] || '$(inherited)',
-          # C/C++/ObjC++ (e.g. RNSConversions.h) need -I for generated Fabric component headers
-          "-I\"#{codegen_generated_ios}\"",
-          '-I$(PODS_ROOT)/../build/generated/ios',
-          '-isystem $(PODS_ROOT)/RCT-Folly',
-          '-isystem $(PODS_ROOT)/boost',
-          '-isystem $(PODS_ROOT)/DoubleConversion',
-          '-isystem $(PODS_ROOT)/fmt/include',
-          "-isystem \"#{react_common}\"",
-          "-isystem \"#{File.join(react_common, 'runtimeexecutor')}\"",
-          "-isystem \"#{File.join(react_common, 'runtimeexecutor', 'ReactCommon')}\"",
-          "-isystem \"#{react_root}\"",
-          "-isystem \"#{fabric_root}\"",
-          "-isystem \"#{fabric_mounting}\"",
-          "-isystem \"#{fabric_surface}\""
-        ].join(' ')
-      end
-
-      # Disable modules for React* source pods to allow non-exported headers (e.g., RCTComponentViewFactory)
-      if t.name =~ /^(ReactCommon|React-runtimescheduler|React-runtime|React-debug|React-utils|React-perflogger|React-renderer|React-Mapbuffer)/
-        t.build_configurations.each do |cfg|
-          cfg.build_settings['CLANG_ENABLE_MODULES'] = 'NO'
-        end
-      else
-        t.build_configurations.each do |cfg|
-          cfg.build_settings['CLANG_ENABLE_MODULES'] = 'YES'
-        end
-      end
-    end
-
-    # Copy all ReactCommon headers into Public so <ReactCommon/...> resolves under use_frameworks
-    if File.directory?(react_common)
-      FileUtils.mkdir_p(react_common_dest)
-      Dir.glob(File.join(react_common, '**', '*.h')).each do |hdr|
-        FileUtils.cp(hdr, File.join(react_common_dest, File.basename(hdr)))
-      end
-    end
-
-    # Expose Fabric headers (e.g., RCTComponentViewFactory) under React/ for use_frameworks
-    if File.directory?(fabric_root)
-      FileUtils.mkdir_p(react_core_react_dest)
-      FileUtils.mkdir_p(react_public_dest)
-      Dir.glob(File.join(fabric_root, '*.h')).each do |hdr|
-        FileUtils.cp(hdr, File.join(react_core_react_dest, File.basename(hdr)))
-        FileUtils.cp(hdr, File.join(react_public_dest, File.basename(hdr)))
-      end
-    end
-    if File.directory?(fabric_mounting)
-      FileUtils.mkdir_p(react_core_react_dest)
-      FileUtils.mkdir_p(react_public_dest)
-      Dir.glob(File.join(fabric_mounting, '*.h')).each do |hdr|
-        FileUtils.cp(hdr, File.join(react_core_react_dest, File.basename(hdr)))
-        FileUtils.cp(hdr, File.join(react_public_dest, File.basename(hdr)))
-      end
-    end
-    if File.directory?(fabric_surface)
-      FileUtils.mkdir_p(react_core_react_dest)
-      FileUtils.mkdir_p(react_public_dest)
-      Dir.glob(File.join(fabric_surface, '*.h')).each do |hdr|
-        FileUtils.cp(hdr, File.join(react_core_react_dest, File.basename(hdr)))
-        FileUtils.cp(hdr, File.join(react_public_dest, File.basename(hdr)))
-      end
-    end
-    # Copy all React/.h headers (shallow) into React-Core public headers to satisfy <React/...>
-    if File.directory?(react_root)
-      FileUtils.mkdir_p(react_core_react_dest)
-      FileUtils.mkdir_p(react_public_dest)
-      Dir.glob(File.join(react_root, '*.h')).each do |hdr|
-        FileUtils.cp(hdr, File.join(react_core_react_dest, File.basename(hdr)))
-        FileUtils.cp(hdr, File.join(react_public_dest, File.basename(hdr)))
-      end
-    end
-
-    # Explicitly copy key Fabric headers that trigger failures
-    %w[RCTComponentViewFactory.h RCTSurfacePresenter.h].each do |file|
-      source_paths = [
-        File.join(fabric_mounting, file),
-        File.join(fabric_root, file),
-        File.join(fabric_surface, file),
-        File.join(react_root, file)
-      ]
-      src = source_paths.find { |p| File.exist?(p) }
-      next unless src
-      FileUtils.mkdir_p(react_core_header_root)
-      FileUtils.cp(src, File.join(react_core_header_root, file))
-      FileUtils.mkdir_p(react_public_dest)
-      FileUtils.cp(src, File.join(react_public_dest, file))
-    end
   end
 end
