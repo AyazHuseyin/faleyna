@@ -1,5 +1,7 @@
 # Faleyna 2.0
 
+Geliştirme ve mağazaya hazırlık durumu için [ana iş listesi](docs/ANA_IS_LISTESI.md).
+
 Faleyna 2.0’ın Android, iOS, .NET API ve PostgreSQL kaynakları bu depoda geliştirilir. İlk çalışan örnekte iki mobil uygulama da API üzerinden günün niyetini okur.
 
 | Klasör | Kullanım amacı |
