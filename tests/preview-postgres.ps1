@@ -1,5 +1,5 @@
 # PowerShell 7, PostgreSQL 16+ ve .NET 10 kullanır. Ayrı bir süreçte çalıştırın.
-param([string]$PostgresBin = 'C:/Program Files/PostgreSQL/16/bin', [string]$AndroidEmulator)
+param([string]$PostgresBin = 'C:/Program Files/PostgreSQL/16/bin', [string]$AndroidEmulator, [switch]$SchemaTests)
 $ErrorActionPreference = 'Stop'
 function FreePort {
     $listener = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 0)
@@ -32,6 +32,10 @@ try {
     & $pgctl -D $data -l (Join-Path $work 'pg.log') -o "-h 127.0.0.1 -p $env:PGPORT" -w start
     CheckExit
     $started = $true
+    if ($SchemaTests) {
+        & (Join-Path $PSScriptRoot 'schema-suite.ps1') -PostgresBin $PostgresBin
+        return
+    }
     $env:ConnectionStrings__Faleyna = "Host=127.0.0.1;Port=$env:PGPORT;Database=postgres;Username=$env:PGUSER;Password=$env:PGPASSWORD;Timeout=2"
     $env:ASPNETCORE_ENVIRONMENT = 'Development'
     $apiPort = if ($AndroidEmulator) { 5080 } else { FreePort }

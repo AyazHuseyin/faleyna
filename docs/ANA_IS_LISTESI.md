@@ -1,6 +1,6 @@
 # Faleyna 2.0 ana iş listesi
 
-**Durum · 4 Aralık 2026:** İlk teknik örnek iki platformda çalışıyor. Ürün geliştirme, nihai tasarım ve mağaza teslimleri açık. **Sıradaki işler 01.03 ve 01.04:** kişisel hesapların sürekliliğini doğrulamak ve ilk sürüm kataloğu için pazar araştırması yapmak.
+**4 Aralık 2026 · 16/76 iş tamamlandı.** Gezinme prototipi ve beş PostgreSQL şema sürümü yerel testlerden geçti. Kişisel hesap doğrulaması (01.03), pazar araştırması (01.04) ve mobil ürün ekranları açık.
 
 Bu belge kişisel depoda tutulur. Kaynakları, ürün sahibinin 30 bölümlük vizyonu, geliştirme paketindeki ana plan revizyon 0.2, eski ürün referansı ve sonraki kararlarıdır. Eski DB veya yedek yoktur. Yeni sistem faleyna.com üzerinde kurulacaktır.
 
@@ -31,24 +31,24 @@ Bu belge kişisel depoda tutulur. Kaynakları, ürün sahibinin 30 bölümlük v
 
 Onaylı katalogdan başlayarak iki platformda aynı ürün dilini tasarla.
 
-- [ ] 02.01 İlk ziyaret, geri dönen kullanıcı, günlük içerik, katalog, yorumcu, hazırlık, sonuç, geçmiş, cüzdan ve profil için bilgi mimarisi ve gezinme prototipi hazırla.
+- [x] 02.01 İlk ziyaret, geri dönen kullanıcı, günlük içerik, katalog, yorumcu, hazırlık, sonuç, geçmiş, cüzdan ve profil için bilgi mimarisi ve gezinme prototipi hazırla. [Prototip ve kabul testi](ux/GEZINME.md)
 - [ ] 02.02 Ana plandaki S01–S41 ekranlarını ve seçilen yeni varyantları tek tek tasarla. Her ekranı gereksinim, buton, validasyon, API, veri, erişilebilirlik ve kabul testiyle eşle.
 - [ ] 02.03 Renk, tipografi, boşluk, ikon, bileşen ve hareket kurallarını onaylat. Logo kararını ayrı takip et. Android geri tuşu, iOS geri hareketi, klavye ve güvenli alanları prototipte dene.
 - [ ] 02.04 Her seçili türün kapağını, ikonlarını, kartlarını, sembollerini ve yorumcu görsellerini üret. Kaynak, lisans, boyut, alt metin, sıkıştırma ve performans kaydı bulunsun.
-- [ ] 02.05 Yüklenme, boş, çevrimdışı, izin reddi, yetersiz bakiye, ücret değişimi, hata, iptal, tekrar deneme ve uygulamaya dönüş durumlarını çiz. Ücret onayını ve başarısız işlemde kullanıcıya ne olduğunu açıkça göster.
+- [x] 02.05 Yüklenme, boş, çevrimdışı, izin reddi, yetersiz bakiye, ücret değişimi, hata, iptal, tekrar deneme ve uygulamaya dönüş durumlarını çiz. Ücret onayını ve başarısız işlemde kullanıcıya ne olduğunu açıkça göster. [Prototip ve kabul testi](ux/GEZINME.md)
 - [ ] 02.06 Prototipi hedef kullanıcılarla dene. Katılımcının ücretsiz hakkı bulabildiğini, falı başlatabildiğini ve bekleyen sonuca dönebildiğini gözle. Kritik sorunları giderip tasarım onayını kaydet.
 
 ## 03 · PostgreSQL ve veri yaşam döngüsü
 
 Üretim şemasını yeni sunucuda boş DB’den kurulabilir şekilde tasarla.
 
-- [ ] 03.01 Kullanıcı, kimlik sağlayıcı, oturum, cihaz, izin ve politika sürümü şemalarını oluştur. İlişkiler, silme davranışı ve tekillikler migration ve testle doğrulansın.
-- [ ] 03.02 Katalog, deste, kart, açılım pozisyonu, yorumcu, günlük içerik, lisans ve sürümlü başlangıç verisini oluştur. Temiz kurulum ve ikinci uygulama aynı tutarlı kataloğu versin.
-- [ ] 03.03 Fal isteği, sonuç, durum geçişleri, kullanıcı geçmişi, okundu ve beğeni şemalarını kur. Sahiplik, UTC zamanları, sayfalama ve indeksleri gerçekçi veriyle doğrula.
-- [ ] 03.04 Cüzdan, bakiye hareketleri, rezervasyon, fiyat teklifi, ücretsiz kota, satın alma, reklam ve iade şemalarını oluştur. Tekil işlem anahtarı ve eşzamanlılık testlerinde bakiye farkı sıfır olsun.
-- [ ] 03.05 İş kuyruğu, bildirim olayları, yeniden deneme, prompt/model sürümü ve anonim maliyet ölçümü tablolarını kur. Seçilen sosyal ve ses modüllerinin şemalarını ekle.
+- [x] 03.01 Kullanıcı, kimlik sağlayıcı, oturum, cihaz, izin ve politika sürümü şemalarını oluştur. İlişkiler, silme davranışı ve tekillikler migration ve testle doğrulansın. [Şema ve doğrulama](../db/README.md)
+- [x] 03.02 Katalog, deste, kart, açılım pozisyonu, yorumcu, günlük içerik, lisans ve sürümlü başlangıç verisini oluştur. Temiz kurulum ve ikinci uygulama aynı tutarlı kataloğu versin. [Şema ve doğrulama](../db/README.md)
+- [x] 03.03 Fal isteği, sonuç, durum geçişleri, kullanıcı geçmişi, okundu ve beğeni şemalarını kur. Sahiplik, UTC zamanları, sayfalama ve indeksleri gerçekçi veriyle doğrula. [Şema ve doğrulama](../db/README.md)
+- [x] 03.04 Cüzdan, bakiye hareketleri, rezervasyon, fiyat teklifi, ücretsiz kota, satın alma, reklam ve iade şemalarını oluştur. Tekil işlem anahtarı ve eşzamanlılık testlerinde bakiye farkı sıfır olsun. [Şema ve doğrulama](../db/README.md)
+- [x] 03.05 İş kuyruğu, bildirim olayları, yeniden deneme, prompt/model sürümü ve anonim maliyet ölçümü tablolarını kur. Seçilen sosyal ve ses modüllerinin şemalarını ekle. [Şema ve doğrulama](../db/README.md)
 - [ ] 03.06 Fotoğraf ve ham sesin geçici yaşam süresini, kartların ID ve sıra ile tutulmasını, finans kayıtlarının ayrı saklanmasını uygula. Yaklaşık son 10 yorum ilkesinin onaylı kapsamını silme testleriyle doğrula.
-- [ ] 03.07 Migration’ları sürümle. Boş kurulum, önceki 2.0 sürümünden yükseltme, veri bütünlüğü ve başarısız dağıtımdan geri dönüşü test ortamında dene.
+- [x] 03.07 Migration’ları sürümle. Boş kurulum, önceki 2.0 sürümünden yükseltme, veri bütünlüğü ve başarısız dağıtımdan geri dönüşü test ortamında dene. [Şema ve doğrulama](../db/README.md)
 
 ## 04 · Backend, Gemini ve ekonomi
 

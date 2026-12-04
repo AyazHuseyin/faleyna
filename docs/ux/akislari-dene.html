@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="tr"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Faleyna · Akış prototipi</title>
+<style>*{box-sizing:border-box}body{margin:0;background:#efeae4;color:#322537;font:17px/1.5 system-ui}main,aside{max-width:460px;margin:24px auto;padding:24px;background:#fffdf9;border-radius:22px}header,nav{display:flex;gap:8px;flex-wrap:wrap}header{align-items:center;justify-content:space-between;border-bottom:1px solid #ded6da;padding-bottom:12px}button,select,input{font:inherit;padding:.65em .9em;border:1px solid #8b7887;border-radius:12px;background:white;color:inherit;cursor:pointer}button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid #876396}h1{font:2rem/1.2 Georgia,serif}#actions{display:grid;gap:10px;margin:24px 0}#actions button:first-child{background:#583253;color:white}aside{font-size:14px}nav{border-top:1px solid #ddd;padding-top:15px}nav button{font-size:15px}label{display:block}#stage{min-height:275px}input{max-width:100%}</style>
+<main><header><b>Faleyna</b><span id="wallet"></span></header><section id="stage" aria-live="polite"><h1 id="heading" tabindex="-1"></h1><p id="body"></p><div id="fields"></div><div id="actions"></div></section><nav aria-label="Ana gezinme"></nav></main>
+<aside><details><summary>Prototip senaryoları</summary><p>Tasarım incelemesi için örnek bakiye ve ücret kullanılır. Dosya yüklenmez, ödeme yapılmaz. Durumu seçerek ilgili ekranı deneyebilirsin.</p><label>Durum <select id="scenario"></select></label><button id="reset">İlk ziyarete dön</button></details></aside>
+<script>
+const el=id=>document.getElementById(id);
+let page='welcome',type='Kahve',balance=25,history=[],current=null,inputs=0,selected=[],changed=false,session=false;
+const storageKey='faleyna-ux-session-v1';
+try {
+ const saved=JSON.parse(sessionStorage.getItem(storageKey));
+ if(saved && Array.isArray(saved.history) && Number.isInteger(saved.balance)){session=true;page='home';balance=saved.balance;history=saved.history}
+} catch {}
+const price=()=>changed?12:10;
+function button(parent,title,run){const b=document.createElement('button');b.textContent=title;b.onclick=run;parent.append(b);return b}
+function go(target){page=target;draw()}
+function action(label,target){return button(el('actions'),label,typeof target==='string'?()=>go(target):target)}
+function view(title,body){el('heading').textContent=title;el('body').textContent=body}
+function openEntry(row){current=row;go(row.ready?'result':'pending')}
+function draw(){
+ if(session)try{sessionStorage.setItem(storageKey,JSON.stringify({balance,history}))}catch{}
+ el('actions').replaceChildren();el('fields').replaceChildren();const nav=document.querySelector('nav');nav.replaceChildren();
+ el('wallet').textContent=session?balance+' Ametist':'';
+ if(session)for(const [label,to] of [['Ana sayfa','home'],['Geçmiş','history'],['Cüzdan','balance'],['Profil','profile']])button(nav,label,()=>go(to));
+ switch(page){
+ case 'welcome':view('Faleyna’ya hoş geldin','Günün niyetine göz at veya ilk falını seç.');action('Başla',()=>{session=true;go('home')});break;
+ case 'home':view('Bugün','Günlük içeriğini açabilir veya bir yorum isteyebilirsin.');action('Günün niyeti','daily');action('Fal seç','catalog');if(history.length)action('Son isteğime dön',()=>openEntry(history.at(-1)));break;
+ case 'daily':view('Günün niyeti','Bugün merak ettiğim bir şeyi birine soracağım.');action('Ana sayfaya dön','home');break;
+ case 'catalog':view('Fal seç','Denemek istediğin deneyimi seç.');for(const t of ['Kahve','Tarot'])action(t,()=>{type=t;changed=false;inputs=0;selected=[];go('advisor')});break;
+ case 'advisor':view('Yorumcunu seç',type+' için örnek yorumcu. Göndermeden önce fiyatı göreceksin.');action('Örnek yorumcuyla devam et','input');action('Tür değiştir','catalog');break;
+ case 'input':view(type==='Kahve'?'Fincan fotoğrafları':'Kartlarını seç',type==='Kahve'?inputs+' / 3 örnek fotoğraf hazır.':'Seçim sırası: '+(selected.join(' → ')||'Henüz seçim yok'));
+ if(type==='Kahve'){if(inputs<3)action('Örnek fotoğraf ekle',()=>{inputs++;draw()});if(inputs)action('Son fotoğrafı kaldır',()=>{inputs--;draw()})}
+ else {for(let n=1;n<=5;n++)button(el('fields'),(selected.includes(n)?'✓ ':'')+'Kart '+n,()=>{if(selected.includes(n))selected=selected.filter(k=>k!==n);else if(selected.length<3)selected.push(n);draw()});let label=document.createElement('label');label.textContent='Niyetin';let i=document.createElement('input');i.value=window.intent||'';i.oninput=()=>{window.intent=i.value;next.disabled=selected.length!==3||i.value.trim().length<3};label.append(i);el('fields').append(label)}
+ const next=action('Ücreti incele','quote');next.disabled=type==='Kahve'?inputs<3:selected.length!==3||!(window.intent||'').trim().slice(2);break;
+ case 'quote':view('Göndermeden önce',type+' · Örnek ücret '+price()+' Ametist. Bakiyen '+balance+'.');action(price()+' Ametist ile onayla',()=>{if(balance<price())return go('low');balance-=price();current={type,amount:price(),ready:false};history.push(current);go('pending')});action('Vazgeç','cancel');break;
+ case 'pending':view('Yorumun hazırlanıyor','Uygulamadan ayrılabilirsin. Hazır olduğunda geçmişinde bulabilirsin.');action('Ana sayfaya dön','home');action('Hazır bildirimini dene',()=>{if(current){current.ready=true}go('result')});break;
+ case 'result':view((current?.type||type)+' yorumun','Örnek sonuç · Bugün yeni bir başlangıç için yer açıyorsun.');action('Geçmişe dön','history');break;
+ case 'history':view('Geçmiş',history.length?'Açmak istediğin isteği seç.':'Henüz bir yorumun yok.');for(const row of history.slice().reverse())action(row.type+' · '+(row.ready?'Hazır':'Hazırlanıyor'),()=>openEntry(row));action('Fal seç','catalog');break;
+ case 'balance':view('Cüzdan',balance+' Ametist. Bu oturumdaki harcamalar aşağıda.');for(const row of history){const p=document.createElement('p');p.textContent=row.type+' · −'+row.amount+' Ametist';el('fields').append(p)}action('Ana sayfa','home');break;
+ case 'profile':view('Profil','Bildirim ve hesap tercihleri');action('Bildirim izni örneği','permission');action('Ana sayfa','home');break;
+ case 'loading':view('Yükleniyor…','İsteğin durumu kontrol ediliyor.');action('Yanıtı göster','home');break;
+ case 'offline':view('Bağlantı yok','Seçimlerin bu oturumda saklı. Bağlandığında tekrar deneyebilirsin.');action('Bağlantı geri geldi','input');break;
+ case 'permission':view('İzin gerekli','Kamera izni verilmedi. Galeriden seçim yapabilirsin.');action('Galeriden seç',()=>{type='Kahve';go('input')});break;
+ case 'low':view('Ametist yetersiz','Örnek ücret '+price()+' Ametist. Bu istek için tahsilat yapılmadı.');action('Cüzdana git','balance');action('Vazgeç','home');break;
+ case 'changed':view('Ücret güncellendi','Örnek teklif 10 yerine 12 Ametist. Yeni fiyatı inceleyip tekrar onaylayabilirsin.');action('Yeni teklifi incele',()=>{changed=true;go('quote')});action('Vazgeç','cancel');break;
+ case 'error':view('İstek alınamadı','Bu deneme için Ametist düşülmedi. Seçimlerini koruduk.');action('Tekrar dene','input');action('Ana sayfa','home');break;
+ case 'cancel':view('İstek iptal edildi','Onay tamamlanmadığı için Ametist düşülmedi.');action('Seçime dön','input');action('Ana sayfa','home');break;
+ }
+ el('heading').focus();el('scenario').value='';
+}
+for(const [title,to] of [['Senaryo seç',''],['Yükleniyor','loading'],['Boş geçmiş','history'],['Çevrimdışı','offline'],['İzin reddi','permission'],['Yetersiz bakiye','low'],['Ücret değişimi','changed'],['Servis hatası','error'],['İptal','cancel'],['Uygulamaya dönüş','home']])el('scenario').add(new Option(title,to));
+el('scenario').onchange=e=>{if(e.target.value){session=true;if(e.target.value==='history')history=[];if(e.target.value==='low')balance=2;go(e.target.value)}};
+el('reset').onclick=()=>{try{sessionStorage.removeItem(storageKey)}catch{}location.reload()};draw();
+</script></html>
