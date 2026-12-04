@@ -1,0 +1,55 @@
+name: iOS önizleme testi
+on:
+  workflow_dispatch:
+  push:
+    branches: [preview/faleyna-2-platform]
+permissions:
+  contents: read
+
+jobs:
+  simulator:
+    runs-on: macos-15
+    timeout-minutes: 60
+    env:
+      ASPNETCORE_ENVIRONMENT: Development
+      ASPNETCORE_URLS: http://127.0.0.1:5080
+      ConnectionStrings__Faleyna: Host=127.0.0.1;Port=55432;Database=postgres;Username=faleyna_ci
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - run: npm ci
+      - run: pod install --project-directory=ios
+      - name: Simülatör ve uygulama
+        run: |
+          device=$(xcrun simctl list devices available -j | jq -r '[.devices[][] | select(.isAvailable and (.name | startswith("iPhone")))] | first | .udid')
+          test "$device" != null
+          echo "DEVICE=$device" >> "$GITHUB_ENV"
+          xcrun simctl boot "$device"
+          xcrun simctl bootstatus "$device" -b
+          xcodebuild -workspace ios/faleyna.xcworkspace -scheme faleyna -configuration Release -destination "id=$device" -derivedDataPath "$RUNNER_TEMP/build" CODE_SIGNING_ALLOWED=NO build
+          xcrun simctl install "$device" "$RUNNER_TEMP/build/Build/Products/Release-iphonesimulator/faleyna.app"
+      - name: Geçici veritabanı ve API
+        run: |
+          brew install postgresql@16
+          pg="$(brew --prefix postgresql@16)/bin"
+          "$pg/initdb" -D "$RUNNER_TEMP/pg" -U faleyna_ci --auth=trust --encoding=UTF8
+          "$pg/pg_ctl" -D "$RUNNER_TEMP/pg" -l "$RUNNER_TEMP/pg.log" -o '-h 127.0.0.1 -p 55432' -w start
+          "$pg/psql" -h 127.0.0.1 -p 55432 -U faleyna_ci -d postgres -v ON_ERROR_STOP=1 -f db/preview/001_intentions.sql
+          dotnet build backend/Faleyna.Api.csproj
+          dotnet backend/bin/Debug/net10.0/Faleyna.Api.dll > "$RUNNER_TEMP/api.log" 2>&1 &
+          curl --retry 15 --retry-connrefused --retry-delay 1 -fsS http://127.0.0.1:5080/api/preview/intention | jq -e '.message | length > 0'
+      - name: Niyetin ekranda görünmesini doğrula
+        run: |
+          brew install mobile-dev-inc/tap/maestro
+          maestro --device "$DEVICE" test tests/ios-preview.yaml
+          xcrun simctl io "$DEVICE" screenshot "$RUNNER_TEMP/niyet.png"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ios-niyet
+          path: ${{ runner.temp }}/niyet.png

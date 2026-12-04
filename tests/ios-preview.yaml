@@ -1,0 +1,7 @@
+appId: com.faleyna.preview
+---
+- launchApp
+- assertVisible: "Günün niyeti"
+- extendedWaitUntil:
+    visible: "Bugün .*"
+    timeout: 15000
