@@ -1,6 +1,6 @@
 # Faleyna 2.0 ana iş listesi
 
-**Durum · 4 Aralık 2026:** İlk teknik örnek iki platformda çalışıyor. Ürün geliştirme, nihai tasarım ve mağaza teslimleri açık. **Sıradaki iş 01.01–01.02:** eski davranışların ve boş DB’ye konabilecek içeriklerin envanterini tamamlamak.
+**Durum · 4 Aralık 2026:** İlk teknik örnek iki platformda çalışıyor. Ürün geliştirme, nihai tasarım ve mağaza teslimleri açık. **Sıradaki işler 01.03 ve 01.04:** kişisel hesapların sürekliliğini doğrulamak ve ilk sürüm kataloğu için pazar araştırması yapmak.
 
 Bu belge kişisel depoda tutulur. Kaynakları, ürün sahibinin 30 bölümlük vizyonu, geliştirme paketindeki ana plan revizyon 0.2, eski ürün referansı ve sonraki kararlarıdır. Eski DB veya yedek yoktur. Yeni sistem faleyna.com üzerinde kurulacaktır.
 
@@ -19,8 +19,8 @@ Bu belge kişisel depoda tutulur. Kaynakları, ürün sahibinin 30 bölümlük v
 
 Önce eski işleyişin kanıtlarını tamamla. Araştırma ile platform erişim kontrolleri paralel yürüyebilir.
 
-- [ ] 01.01 Eski ürünün tam envanterini çıkar. 23 mobil ekranı, web sayfalarını, her butonu, API/DTO’yu, tabloyu ve iş kuralını dosya/satırla eşle. Belge ile kodun ayrıştığı yerleri karar kaydına geçir.
-- [ ] 01.02 Boş DB için içerik envanteri çıkar. 78 yerel tarot görselini, kart adlarını, yorumcu avatarlarını, promptları, türleri, fiyat kanıtlarını ve lisansları eşle. Eksik eski kimlik veya bakiyeyi tahmin etme.
+- [x] 01.01 Eski ürünün tam envanterini çıkar. 23 mobil ekranı, web sayfalarını, her butonu, API/DTO’yu, tabloyu ve iş kuralını dosya/satırla eşle. Belge ile kodun ayrıştığı yerleri karar kaydına geçir. [İşlev haritası](ESKI_URUN_HARITASI.md) · [Ekran olayları](EKRAN_ETKILESIMLERI.md)
+- [x] 01.02 Boş DB için içerik envanteri çıkar. 78 yerel tarot görselini, kart adlarını, yorumcu avatarlarını, promptları, türleri, fiyat kanıtlarını ve lisansları eşle. Eksik eski kimlik veya bakiyeyi tahmin etme. [İçerik envanteri](ICERIK_ENVANTERI.md)
 - [ ] 01.03 Play paketi ve imza sürekliliğini kişisel Play Console üzerinden doğrula. Firebase, Google giriş, AdMob, RevenueCat, Gemini, e-posta ve Apple hesaplarının sahiplik, erişim ve ortam eşleşmesini kaydet. Gizli değerleri depoya koyma.
 - [ ] 01.04 Türkiye ve uluslararası pazarı ayrı araştır. Reddit, X, mağaza yorumları, YouTube, TikTok, Instagram ve topluluklarda talep, tekrar kullanım, şikâyet, paylaşma ve ödeme isteğini tarihli kaynaklarla kaydet. Kanıtı zayıf çıkarımları belirt.
 - [ ] 01.05 Her aday tür için yöntem, geleneksel kurallar, kullanıcı girdisi, görseller ve hakları, seçim sırası, çıktı, ses/ek soru, maliyet, saklama ve iki platformun kabul örneğini hazırla. Adayları talep, değer, efor ve riskle sırala.
