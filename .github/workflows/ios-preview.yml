@@ -1,13 +1,12 @@
 name: iOS önizleme testi
 on:
   workflow_dispatch:
-  push:
-    branches: [preview/faleyna-2-platform]
 permissions:
   contents: read
 
 jobs:
   simulator:
+    if: github.event.repository.visibility == 'public'
     runs-on: macos-15
     timeout-minutes: 60
     env:
