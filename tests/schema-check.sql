@@ -2,7 +2,7 @@
 DO $$
 DECLARE u uuid=gen_random_uuid(); other_id uuid=gen_random_uuid(); r uuid; w uuid; op uuid=gen_random_uuid(); hit int;
 BEGIN
- IF (SELECT count(*) FROM app.migration)<>5 OR (SELECT count(*) FROM app.card)<>78 OR (SELECT count(*) FROM app.kind)<>7 THEN RAISE EXCEPTION 'catalog mismatch'; END IF;
+ IF NOT EXISTS(SELECT FROM app.migration WHERE version=6) OR (SELECT count(*) FROM app.card)<>78 OR (SELECT count(*) FROM app.kind)<>7 THEN RAISE EXCEPTION 'catalog mismatch'; END IF;
  INSERT INTO app.account VALUES(u,'first@example.invalid'),(other_id,'second@example.invalid');
  INSERT INTO app.identity VALUES('test','subject',u);
  BEGIN INSERT INTO app.identity VALUES('test','subject',other_id); RAISE EXCEPTION 'duplicate accepted'; EXCEPTION WHEN unique_violation THEN NULL; END;

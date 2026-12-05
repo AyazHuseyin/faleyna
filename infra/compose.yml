@@ -1,0 +1,40 @@
+services:
+  db:
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: faleyna
+      POSTGRES_PASSWORD: ${DB_ADMIN_PASSWORD:?}
+    volumes:
+      - data:/var/lib/postgresql/data
+    networks: [private]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "postgres", "-d", "faleyna"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    logging: &log
+      driver: json-file
+      options: {max-size: "5m", max-file: "3"}
+  api:
+    build: ../backend
+    image: faleyna-api:${RELEASE:?}
+    restart: unless-stopped
+    depends_on:
+      db: {condition: service_healthy}
+    environment:
+      ConnectionStrings__Faleyna: Host=db;Database=faleyna;Username=faleyna_api;Password=${API_PASSWORD:?};Timeout=4
+      ASPNETCORE_HTTP_PORTS: "8080"
+      Logging__LogLevel__Microsoft.AspNetCore.Hosting.Diagnostics: Warning
+    ports: ["127.0.0.1:${API_PORT:-15080}:8080"]
+    networks: [private, frontend]
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    logging: *log
+networks:
+  private: {internal: true}
+  frontend: {}
+volumes:
+  data: {}

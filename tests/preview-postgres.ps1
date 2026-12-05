@@ -50,6 +50,8 @@ try {
         CheckExit
     }
     $url = "$env:ASPNETCORE_URLS/api/preview/intention"
+    & (Join-Path $root 'db/migrate.ps1') -Psql $psql
+    & (Join-Path $PSScriptRoot 'product-api.ps1') -Psql $psql -BaseUrl $env:ASPNETCORE_URLS
     $result = Invoke-RestMethod $url
     if ([string]::IsNullOrWhiteSpace($result.message)) { throw 'Niyet alınamadı.' }
     if ($api.HasExited) { throw 'Test API süreci beklenmedik şekilde kapandı.' }

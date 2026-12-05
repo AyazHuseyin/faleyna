@@ -1,0 +1,48 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+: "${RELEASE:?set RELEASE to the source revision}"
+: "${FALEYNA_ENV:?set FALEYNA_ENV to dev, uat or prod}"
+case "$FALEYNA_ENV" in dev|uat|prod) ;; *) exit 2;; esac
+umask 077
+envfile="${FALEYNA_CONFIG_DIR:-/opt/faleyna/$FALEYNA_ENV}/credentials.env"
+exec 9>"$envfile.lock"
+flock 9
+if [[ ! -e "$envfile" ]]; then
+  credentials=$(mktemp "$(dirname "$envfile")/.credentials.XXXXXX")
+  printf 'DB_ADMIN_PASSWORD=%s\nAPI_PASSWORD=%s\n' "$(openssl rand -hex 32)" "$(openssl rand -hex 32)" > "$credentials"
+  mv "$credentials" "$envfile"
+fi
+source "$envfile"
+compose=(docker compose --env-file "$envfile" --project-name "faleyna_$FALEYNA_ENV" -f infra/compose.yml)
+"${compose[@]}" build api
+"${compose[@]}" up -d --wait db
+sql=("${compose[@]}" exec -T db psql -Xq -U postgres -d faleyna -v ON_ERROR_STOP=1)
+for file in db/migrations/*.sql; do
+  name=${file##*/}; version=$((10#${name%%_*}))
+  hash=$(sha256sum "$file" | cut -d' ' -f1 | tr 'a-f' 'A-F')
+  {
+    cat <<'SQL'
+BEGIN;
+SELECT pg_advisory_xact_lock(861405);
+CREATE SCHEMA IF NOT EXISTS app;
+CREATE TABLE IF NOT EXISTS app.migration(version integer PRIMARY KEY, checksum text NOT NULL);
+SQL
+    printf "DO \$\$ BEGIN IF EXISTS(SELECT FROM app.migration WHERE version=%d AND checksum<>'%s') THEN RAISE EXCEPTION 'migration checksum mismatch'; END IF; END \$\$;\n" "$version" "$hash"
+    printf 'SELECT NOT EXISTS(SELECT FROM app.migration WHERE version=%d) AS needed \\gset\n\\if :needed\n' "$version"
+    cat "$file"
+    printf "\nINSERT INTO app.migration VALUES(%d,'%s');\n" "$version" "$hash"
+    printf '\\endif\nCOMMIT;\n'
+  } | "${sql[@]}"
+done
+# Create the API login once and restrict it to tables needed by the public routes.
+{
+  printf "SELECT NOT EXISTS(SELECT FROM pg_roles WHERE rolname='faleyna_api') AS needed \\gset\n"
+  printf '\\if :needed\n'
+  printf "CREATE ROLE faleyna_api LOGIN PASSWORD '%s';\n" "$API_PASSWORD"
+  printf '\\endif\n'
+  echo 'GRANT USAGE ON SCHEMA app TO faleyna_api;'
+  echo 'GRANT SELECT ON app.kind,app.offering,app.advisor,app.session,app.reading,app.result,app.migration TO faleyna_api;'
+} | "${sql[@]}"
+"${compose[@]}" up -d --no-build api
+curl --retry 20 --retry-all-errors --retry-delay 1 -fsS "http://127.0.0.1:${API_PORT:-15080}/health/ready"

@@ -5,6 +5,15 @@ var connection = builder.Configuration.GetConnectionString("Faleyna")
     ?? throw new InvalidOperationException("ConnectionStrings__Faleyna ayarlanmalı.");
 builder.Services.AddSingleton(_ => NpgsqlDataSource.Create(connection));
 var app = builder.Build();
+app.Use(async (context, next) =>
+{
+    try { await next(); }
+    catch (NpgsqlException) when (!context.Response.HasStarted)
+    {
+        await Results.Problem(statusCode: 503, title: "Veritabanına ulaşılamadı.").ExecuteAsync(context);
+    }
+});
+app.MapProductApi();
 
 // İlk teknik denemenin sentetik içeriği yalnızca geliştirme ortamında sunulur.
 if (app.Environment.IsDevelopment())
@@ -27,4 +36,9 @@ if (app.Environment.IsDevelopment())
     });
 }
 app.MapGet("/health/live", () => Results.Ok());
+app.MapGet("/health/ready", async (NpgsqlDataSource db, CancellationToken ct) =>
+{
+    await using var query = db.CreateCommand("SELECT EXISTS(SELECT FROM app.migration WHERE version=6)");
+    return await query.ExecuteScalarAsync(ct) is true ? Results.Ok() : Results.StatusCode(503);
+});
 app.Run();
