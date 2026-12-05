@@ -7,6 +7,8 @@ $other=[guid]::NewGuid()
 $ready=[guid]::NewGuid()
 $hidden=[guid]::NewGuid()
 $foreign=[guid]::NewGuid()
+$contract=Invoke-RestMethod "$BaseUrl/openapi/v1.json"
+if($contract.info.version -ne '1.0.0' -or $contract.paths.PSObject.Properties.Count -eq 0){throw 'V1 contract missing'}
 function Sql([string]$query) {
     $query | & $Psql -Xq -v ON_ERROR_STOP=1
     if($LASTEXITCODE){throw 'API fixture failed'}
@@ -34,6 +36,9 @@ INSERT INTO app.result SELECT id,'{"message":"fixture"}' FROM app.reading;
 if(@(Fetch 'catalog?clientVersion=1' 200).Count){throw 'Old client saw unsupported offering'}
 $offer=Fetch 'catalog/coffee/advisors?clientVersion=2' 200
 if($offer.amethyst -ne 12 -or $offer.dailyFreeSlots -ne 1){throw 'Offer mismatch'}
+foreach($field in $contract.components.schemas.Offer.required){
+    if($null -eq $offer.PSObject.Properties[$field]){throw "Missing v1 DTO property $field"}
+}
 Fetch 'catalog/unknown/advisors?clientVersion=2' 404
 Fetch 'catalog?clientVersion=0' 400
 $history=Fetch 'history' 200
@@ -49,6 +54,40 @@ foreach($route in @('readings/{0}','notifications/{0}/reading')){
     if($pending.state -ne 'processing' -or $null -ne $pending.result){throw 'Premature disclosure'}
     Fetch ($route -f $foreign) 404
 }
+Sql "UPDATE app.kind SET enabled=true WHERE code='dream'; INSERT INTO app.offering(kind,advisor,amethyst,enabled) VALUES('dream','sample',5,true); INSERT INTO app.wallet(owner_id) VALUES('$owner'); SELECT app.post_entry((SELECT id FROM app.wallet WHERE owner_id='$owner'),gen_random_uuid(),10,0,'test');"
+function Post($path,$payload,$expected) {
+    $r=Invoke-WebRequest "$BaseUrl/api/v1/$path" -Method Post -Headers @{Authorization="Bearer $token"} -ContentType 'application/json' -Body ($payload|ConvertTo-Json) -SkipHttpErrorCheck
+    if ($r.StatusCode -ne $expected) {throw "$path returned $($r.StatusCode), expected $expected"}
+    if ($expected -eq 200) {return $r.Content|ConvertFrom-Json}
+}
+$quote=Post 'quotes' @{kind='dream';advisor='sample'} 200
+if($quote.amount -ne 5){throw 'Quote amount'}
+$confirmation=@{requestKey=[guid]::NewGuid();note='test';cards=@()}
+Post "quotes/$($quote.id)/confirm" @{requestKey=[guid]::NewGuid();note='';cards=@()} 422
+$client=[Net.Http.HttpClient]::new()
+try {
+    $client.DefaultRequestHeaders.Authorization=[Net.Http.Headers.AuthenticationHeaderValue]::new('Bearer',$token)
+    $payload=$confirmation|ConvertTo-Json
+    $requests=@(foreach($n in 1..8) {
+        $content=[Net.Http.StringContent]::new($payload,[Text.Encoding]::UTF8,'application/json')
+        $client.PostAsync("$BaseUrl/api/v1/quotes/$($quote.id)/confirm",$content)
+    })
+    $ids=@(foreach($request in $requests){
+        $response=$request.GetAwaiter().GetResult()
+        try {
+            if(!$response.IsSuccessStatusCode){throw "Parallel booking: $($response.StatusCode)"}
+            ($response.Content.ReadAsStringAsync().GetAwaiter().GetResult()|ConvertFrom-Json).readingId
+        } finally {$response.Dispose()}
+    })
+    if(@($ids|Select-Object -Unique).Count -ne 1){throw 'Multiple reading IDs for one confirmation'}
+} finally {$client.Dispose()}
+$booking=Post "quotes/$($quote.id)/confirm" $confirmation 200
+$retry=Post "quotes/$($quote.id)/confirm" $confirmation 200
+if($booking.readingId -ne $retry.readingId){throw 'Idempotency mismatch'}
+Post "quotes/$($quote.id)/confirm" @{requestKey=$confirmation.requestKey;note='changed';cards=@()} 409
+Post "readings/$($booking.readingId)/cancel" @{} 204
+Post "readings/$($booking.readingId)/cancel" @{} 204
+Post "readings/$foreign/cancel" @{} 404
 Sql "UPDATE app.session SET revoked_at=now() WHERE account_id='$owner'"
 Fetch 'history' 401
 'Catalog, session, reading visibility, notification and history HTTP tests passed.'

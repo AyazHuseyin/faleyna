@@ -3,6 +3,7 @@ WORKDIR /src
 COPY Faleyna.Api.csproj .
 RUN dotnet restore
 COPY *.cs ./
+COPY contracts/ ./contracts/
 RUN dotnet publish -c Release -o /out --no-restore
 
 FROM mcr.microsoft.com/dotnet/aspnet:10.0

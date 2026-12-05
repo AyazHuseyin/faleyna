@@ -34,3 +34,5 @@ if((Sql 'SELECT available=10 AND held=100 AND available=(SELECT sum(available_de
 'Şema, yükseltme ve 100 eşzamanlı işleme ait mutabakat geçti.'
 & $psql -X -v ON_ERROR_STOP=1 -f (Join-Path $PSScriptRoot 'retention.sql')
 if($LASTEXITCODE){throw 'Saklama ve kuyruk testi başarısız'}
+& $psql -X -v ON_ERROR_STOP=1 -f (Join-Path $PSScriptRoot 'booking.sql')
+if($LASTEXITCODE){throw 'Rezervasyon ve iade testi başarısız'}

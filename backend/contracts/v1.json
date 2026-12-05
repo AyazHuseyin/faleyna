@@ -1,0 +1,573 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "Faleyna API",
+    "version": "1.0.0"
+  },
+  "servers": [
+    {
+      "url": "/api/v1"
+    }
+  ],
+  "paths": {
+    "/catalog": {
+      "get": {
+        "operationId": "catalog",
+        "summary": "Etkin tür ve yorumcular",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "clientVersion",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Başarılı",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Offer"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Geçersiz parametre"
+          },
+          "503": {
+            "description": "Veritabanı kullanılamıyor"
+          }
+        }
+      }
+    },
+    "/catalog/{kind}/advisors": {
+      "get": {
+        "operationId": "advisors",
+        "summary": "Türe uygun yorumcular",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "kind",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "clientVersion",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Başarılı",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Offer"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Geçersiz parametre"
+          },
+          "404": {
+            "description": "Kayıt bulunamadı"
+          },
+          "503": {
+            "description": "Veritabanı kullanılamıyor"
+          }
+        }
+      }
+    },
+    "/history": {
+      "get": {
+        "operationId": "history",
+        "summary": "Hazır yorumlar, zamana ve kimliğe göre azalan sıra",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "before",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          {
+            "in": "query",
+            "name": "beforeId",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20
+            }
+          }
+        ],
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Başarılı",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/HistoryEntry"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Geçersiz parametre"
+          },
+          "401": {
+            "description": "Oturum gerekli"
+          },
+          "503": {
+            "description": "Veritabanı kullanılamıyor"
+          }
+        }
+      }
+    },
+    "/quotes": {
+      "post": {
+        "operationId": "offerQuote",
+        "summary": "Süreli fiyat teklifi",
+        "parameters": [],
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/QuoteInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Başarılı",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Quote"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Geçersiz parametre"
+          },
+          "401": {
+            "description": "Oturum gerekli"
+          },
+          "404": {
+            "description": "Kayıt bulunamadı"
+          },
+          "422": {
+            "description": "Girdi desteklenmiyor"
+          },
+          "503": {
+            "description": "Veritabanı kullanılamıyor"
+          }
+        }
+      }
+    },
+    "/quotes/{id}/confirm": {
+      "post": {
+        "operationId": "confirm",
+        "summary": "Teklifi aynı istek anahtarıyla güvenle tekrarla",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Confirmation"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Başarılı",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "readingId"
+                  ],
+                  "properties": {
+                    "readingId": {
+                      "type": "string",
+                      "format": "uuid"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Geçersiz parametre"
+          },
+          "401": {
+            "description": "Oturum gerekli"
+          },
+          "404": {
+            "description": "Kayıt bulunamadı"
+          },
+          "409": {
+            "description": "İşlem durumuyla çakışma"
+          },
+          "410": {
+            "description": "Kayıt süresi doldu"
+          },
+          "422": {
+            "description": "Girdi desteklenmiyor"
+          },
+          "503": {
+            "description": "Veritabanı kullanılamıyor"
+          }
+        }
+      }
+    },
+    "/readings/{id}/cancel": {
+      "post": {
+        "operationId": "cancel",
+        "summary": "İptal edilebilen isteği bırak ve rezervi çöz",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Başarılı"
+          },
+          "401": {
+            "description": "Oturum gerekli"
+          },
+          "404": {
+            "description": "Kayıt bulunamadı"
+          },
+          "409": {
+            "description": "İşlem durumuyla çakışma"
+          },
+          "503": {
+            "description": "Veritabanı kullanılamıyor"
+          }
+        }
+      }
+    },
+    "/readings/{id}": {
+      "get": {
+        "operationId": "reading",
+        "summary": "Hesaba ait yorumun güncel durumu",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Başarılı",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reading"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Oturum gerekli"
+          },
+          "404": {
+            "description": "Kayıt bulunamadı"
+          },
+          "503": {
+            "description": "Veritabanı kullanılamıyor"
+          }
+        }
+      }
+    },
+    "/notifications/{id}/reading": {
+      "get": {
+        "operationId": "notificationReading",
+        "summary": "Hesaba ait yorumun güncel durumu",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Başarılı",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reading"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Oturum gerekli"
+          },
+          "404": {
+            "description": "Kayıt bulunamadı"
+          },
+          "503": {
+            "description": "Veritabanı kullanılamıyor"
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "session": {
+        "type": "http",
+        "scheme": "bearer"
+      }
+    },
+    "schemas": {
+      "Offer": {
+        "type": "object",
+        "required": [
+          "kind",
+          "title",
+          "advisor",
+          "displayName",
+          "amethyst",
+          "dailyFreeSlots"
+        ],
+        "properties": {
+          "kind": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "advisor": {
+            "type": "string"
+          },
+          "displayName": {
+            "type": "string"
+          },
+          "amethyst": {
+            "type": "integer"
+          },
+          "dailyFreeSlots": {
+            "type": "integer"
+          }
+        }
+      },
+      "HistoryEntry": {
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "createdAt"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "Reading": {
+        "type": "object",
+        "required": [
+          "id",
+          "state",
+          "result"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "queued",
+              "processing",
+              "complete",
+              "failed",
+              "cancelled"
+            ]
+          },
+          "result": {
+            "type": "object",
+            "nullable": true,
+            "additionalProperties": true
+          }
+        }
+      },
+      "Quote": {
+        "type": "object",
+        "required": [
+          "id",
+          "amount",
+          "expiresAt"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "amount": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "QuoteInput": {
+        "type": "object",
+        "required": [
+          "kind",
+          "advisor"
+        ],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "tarot",
+              "dream"
+            ]
+          },
+          "advisor": {
+            "type": "string",
+            "maxLength": 100
+          }
+        }
+      },
+      "Confirmation": {
+        "type": "object",
+        "required": [
+          "requestKey"
+        ],
+        "properties": {
+          "requestKey": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "note": {
+            "type": "string",
+            "maxLength": 4000,
+            "nullable": true
+          },
+          "cards": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 3,
+            "nullable": true
+          }
+        }
+      }
+    }
+  }
+}

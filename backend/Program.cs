@@ -15,12 +15,23 @@ var app = builder.Build();
 app.Use(async (context, next) =>
 {
     try { await next(); }
+    catch (PostgresException ex) when (ex.SqlState is "P0002" or "P1001" or "P1002" && !context.Response.HasStarted)
+    {
+        IResult result = ex.SqlState switch {
+            "P0002" => Results.NotFound(),
+            "P1001" => Results.Conflict(new {code=ex.MessageText}),
+            _ => Results.UnprocessableEntity(new {code="invalid_input"})
+        };
+        await result.ExecuteAsync(context);
+    }
     catch (NpgsqlException) when (!context.Response.HasStarted)
     {
         await Results.Problem(statusCode: 503, title: "Veritabanına ulaşılamadı.").ExecuteAsync(context);
     }
 });
 app.MapProductApi();
+app.MapGet("/openapi/v1.json", () => Results.Stream(
+    typeof(ProductApi).Assembly.GetManifestResourceStream("Faleyna.Contract.V1")!, "application/json"));
 
 // İlk teknik denemenin sentetik içeriği yalnızca geliştirme ortamında sunulur.
 if (app.Environment.IsDevelopment())
@@ -45,7 +56,7 @@ if (app.Environment.IsDevelopment())
 app.MapGet("/health/live", () => Results.Ok());
 app.MapGet("/health/ready", async (NpgsqlDataSource db, CancellationToken ct) =>
 {
-    await using var query = db.CreateCommand("SELECT EXISTS(SELECT FROM app.migration WHERE version=6)");
+    await using var query = db.CreateCommand("SELECT EXISTS(SELECT FROM app.migration WHERE version=8)");
     return await query.ExecuteScalarAsync(ct) is true ? Results.Ok() : Results.StatusCode(503);
 });
 app.Run();

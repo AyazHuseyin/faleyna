@@ -4,18 +4,13 @@ cd "$(dirname "$0")/.."
 : "${RELEASE:?set RELEASE to the source revision}"
 : "${FALEYNA_ENV:?set FALEYNA_ENV to dev, uat or prod}"
 case "$FALEYNA_ENV" in dev|uat|prod) ;; *) exit 2;; esac
+case "$FALEYNA_ENV" in dev) port=15079;; uat) port=15080;; prod) port=15081;; esac
+export API_PORT="${API_PORT:-$port}"
 umask 077
 envfile="${FALEYNA_CONFIG_DIR:-/opt/faleyna/$FALEYNA_ENV}/credentials.env"
+bash infra/prepare-env.sh
 exec 9>"$envfile.lock"
 flock 9
-if [[ ! -e "$envfile" ]]; then
-  credentials=$(mktemp "$(dirname "$envfile")/.credentials.XXXXXX")
-  printf 'DB_ADMIN_PASSWORD=%s\nAPI_PASSWORD=%s\n' "$(openssl rand -hex 32)" "$(openssl rand -hex 32)" > "$credentials"
-  mv "$credentials" "$envfile"
-fi
-if ! grep -q '^WORKER_PASSWORD=' "$envfile"; then
-  printf 'WORKER_PASSWORD=%s\n' "$(openssl rand -hex 32)" >> "$envfile"
-fi
 source "$envfile"
 compose=(docker compose --env-file "$envfile" --project-name "faleyna_$FALEYNA_ENV" -f infra/compose.yml)
 "${compose[@]}" build api
@@ -51,6 +46,7 @@ done
   printf "CREATE ROLE faleyna_worker LOGIN PASSWORD '%s';\n" "$WORKER_PASSWORD"
   printf '\\endif\n'
   echo 'GRANT USAGE ON SCHEMA app TO faleyna_worker;'
+  echo 'GRANT EXECUTE ON FUNCTION app.make_quote(uuid,text,text),app.confirm_input(uuid,uuid,uuid,text,text[]),app.cancel_reading(uuid,uuid) TO faleyna_api;'
   echo 'GRANT EXECUTE ON FUNCTION app.maintain_data() TO faleyna_worker;'
 } | "${sql[@]}"
 "${compose[@]}" up -d --no-build api worker

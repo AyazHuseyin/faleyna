@@ -29,6 +29,27 @@ try {
     $dom=& $Browser --headless --disable-gpu --no-first-run "--user-data-dir=$profile" --dump-dom ([uri]$test).AbsoluteUri 2>$null | Out-String
     if($dom -notmatch '<body data-test="passed">'){throw ('Prototip testi başarısız. '+[regex]::Match($dom,'<body[^>]*>').Value)}
     'Chrome: kahve, tarot, iptal, tahsilat, sonuç, gezinme ve 9 ekran durumu geçti.'
+    $screenTest=@'
+<script>
+try {
+ const select=document.querySelector('#screen');
+ if(select.options.length!==44)throw Error('screen count');
+ for(const option of select.options){
+   select.value=option.value; select.dispatchEvent(new Event('change'));
+   const action=document.querySelector('#phone button');
+   if(!action||!document.querySelector('#notes').textContent.includes('AT-S'+option.value))throw Error(option.value);
+   action.click();
+   if(!document.querySelector('[role=status]').textContent)throw Error('action');
+ }
+ document.body.dataset.test='passed';
+} catch(e){document.body.dataset.test='failed-'+e.message}
+</script>
+'@
+    $screens=[IO.File]::ReadAllText((Join-Path $root 'docs/ux/ekranlar.html')).Replace('</html>',$screenTest+'</html>')
+    [IO.File]::WriteAllText($test,$screens)
+    $dom=& $Browser --headless --disable-gpu --no-first-run "--user-data-dir=$profile" --dump-dom ([uri]$test).AbsoluteUri 2>$null | Out-String
+    if($dom -notmatch '<body data-test="passed">'){throw ('Ekran tasarımı testi başarısız. '+[regex]::Match($dom,'<body[^>]*>').Value)}
+    'Chrome: 41 ekran ve üç astroloji/uyum varyantı görüntülendi.'
 } finally {
     if(Test-Path $profile){$actual=(Resolve-Path $profile).Path; if([IO.Path]::GetDirectoryName($actual) -eq $out){Remove-Item -LiteralPath $actual -Recurse -Force -ErrorAction SilentlyContinue}}
     if(Test-Path $test){Remove-Item -LiteralPath $test}

@@ -1,0 +1,30 @@
+# Sunucu kabul kaydı · 5 Aralık 2026
+
+Kişisel SSH anahtarıyla erişilen Ubuntu 24.04 sunucuda 5,8 GiB RAM ve ilk kontrolde 60 GiB boş disk görüldü. Mevcut Nginx ana sitenin 80 ve 443 portlarını kullanıyor. Ubuntu paketlerinden Docker ve Compose v2 kuruldu.
+
+| Ortam | Compose proje adı | API'nin yerel portu | Veritabanı ve erişim |
+| --- | --- | --- | --- |
+| Geliştirme | faleyna_dev | 15079 | Kendi volume'u ve parolaları |
+| Kabul | faleyna_uat | 15080 | Kendi volume'u, sunucuda çalışan ortam |
+| Üretim | faleyna_prod | 15081 | Yayın kararında temiz volume ile başlatılır |
+
+Her ortamın üç hizmet parolası sunucuda üretilir. Dizinler 0700, parola dosyaları 0600 izinlidir. Uygulama PostgreSQL yöneticisi olarak bağlanmaz. API yalnız okuma tablolarına ve kullanıcı işlemleri için belirli fonksiyonlara, bakım worker'ı yalnız bakım fonksiyonuna erişir. PostgreSQL'in dış port eşlemesi yoktur. .NET süreçleri container içinde ayrıcalıksız kullanıcıyla çalışır. API yalnız loopback'e bağlanır. Container logları hizmet başına 5 MB × 3 dosya ile sınırlıdır.
+
+## Dağıtım ve geri dönüş
+
+Kaynak revizyonundaki backend, infra ve db/migrations klasörleri aynı sürüm dizinine açılır. RELEASE kaynak revizyonu, FALEYNA_ENV ortam adıdır. Sunucuda bash infra/deploy.sh imajı etiketler, migration kilidi ve SHA-256 doğrulamasıyla şemayı ilerletir. Son adım /health/ready ile PostgreSQL'i ve beklenen şemayı denetler. /health/live süreç sağlığını denetler. UAT projesi kendi ortam dosyasını kullanır. Yayında yeni veri alanı açılması eski test ortamının silinmesini gerektirmez.
+
+Şema değişiklikleri önce eklemeli yapılır. Önceki istemcinin zorunlu alanları, v1 yanıt tipleri ve ilgili HTTP kodları korunur. Uyuşmayan değişiklik yeni ana sözleşme sürümü gerektirir. İmaj geri dönüşü şemayı küçültmez. Veri silme, volume kaldırma veya şemayı eskiye zorla döndürme tatbikatın parçası değildir.
+
+| Gerçek UAT tatbikatı | Sonuç |
+| --- | --- |
+| 2a93c45 worker dururken süre aşımına uğramış iş bırakma ve worker'ı başlatma | 2 saniyede tekrar kuyruğa alındı |
+| PostgreSQL'i kontrollü durdurma ve geri başlatma | Süreç canlı kaldı, readiness 503 verdi, 7 saniyede tekrar hazır oldu |
+| 2a93c45 → d6c3964 → 2a93c45 API imajı | 6 saniye, eski v1 katalog yanıtı başarılı, test kaydı korundu |
+| Yeniden deneme üst sınırı | Beşinci denemeden sonra süresi dolan iş sonlandırıldı, kapalı rezerv ve ücretsiz hakkın iadesi yerel PostgreSQL testinde doğrulandı |
+
+Tatbikat yalnız faleyna_uat projesini kullanır. Başarılı veya yarıda kalan çalıştırma DB/API/worker'ı tekrar başlatır. Temizlik yalnız o çalıştırmanın benzersiz sentetik hesabını kapsar. [Tekrar çalıştırma betiği](../infra/uat-drill.sh)
+
+## Adres ve yayın sınırı
+
+Ürün sahibinin seçtiği tek API adresi api.faleyna.com. Alan adının bu sunucuyu çözmesi ve kendisini kapsayan sertifika dış HTTPS kabulünün önkoşullarıdır. Ana sitenin sertifikası faleyna.com ve www.faleyna.com için düzenlenmiştir. Alan adı betiği mevcut ana siteyi değiştirmeden ayrı Nginx sunucu bloğu kurar. [Alan adı kurulumu](../infra/api-domain.sh)

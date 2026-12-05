@@ -15,6 +15,9 @@ internal static class ProductApi
         api.MapGet("/history", History);
         api.MapGet("/readings/{id:guid}", Reading);
         api.MapGet("/notifications/{id:guid}/reading", Reading);
+        api.MapPost("/quotes", CreateQuote);
+        api.MapPost("/quotes/{id:guid}/confirm", Confirm);
+        api.MapPost("/readings/{id:guid}/cancel", Cancel);
     }
 
     private static async Task<IResult> Catalog(int clientVersion, string? kind, NpgsqlDataSource db, CancellationToken ct)
@@ -38,6 +41,51 @@ internal static class ProductApi
     }
 
     private sealed record Offer(string Kind, string Title, string Advisor, string DisplayName, int Amethyst, int DailyFreeSlots);
+    internal sealed record QuoteInput(string Kind,string Advisor);
+    internal sealed record Confirmation(Guid RequestKey,string? Note,string[]? Cards);
+
+    private static async Task<IResult> CreateQuote(QuoteInput input,HttpContext context,NpgsqlDataSource db,CancellationToken ct)
+    {
+        var token=Token(context);
+        if (token is null) return Results.Unauthorized();
+        if (input.Kind is not ("dream" or "tarot") || string.IsNullOrWhiteSpace(input.Advisor) || input.Advisor.Length>100)
+            return Results.UnprocessableEntity(new {code="kind_unavailable"});
+        await using var cmd=db.CreateCommand($"SELECT q.id,q.amount,q.expires_at FROM ({SessionQuery}) s CROSS JOIN LATERAL app.make_quote(s.account_id,$2,$3) q");
+        cmd.Parameters.AddWithValue(token);
+        cmd.Parameters.AddWithValue(input.Kind);
+        cmd.Parameters.AddWithValue(input.Advisor);
+        await using var reader=await cmd.ExecuteReaderAsync(ct);
+        if (!await reader.ReadAsync(ct)) return Results.Unauthorized();
+        return Results.Ok(new {id=reader.GetGuid(0),amount=reader.GetInt64(1),expiresAt=reader.GetDateTime(2)});
+    }
+
+    private static async Task<IResult> Confirm(Guid id,Confirmation input,HttpContext context,NpgsqlDataSource db,CancellationToken ct)
+    {
+        var token=Token(context);
+        if (token is null) return Results.Unauthorized();
+        if (input.RequestKey==Guid.Empty || input.Note?.Length>4000 || input.Cards?.Length>3) return Results.BadRequest();
+        await using var cmd=db.CreateCommand($"SELECT app.confirm_input(s.account_id,$2,$3,$4,$5) FROM ({SessionQuery}) s");
+        cmd.Parameters.AddWithValue(token);
+        cmd.Parameters.AddWithValue(id);
+        cmd.Parameters.AddWithValue(input.RequestKey);
+        cmd.Parameters.AddWithValue(input.Note ?? "");
+        cmd.Parameters.AddWithValue(input.Cards ?? Array.Empty<string>());
+        var result=await cmd.ExecuteScalarAsync(ct);
+        if (result is null) return Results.Unauthorized();
+        return result is Guid readingId ? Results.Ok(new {readingId}) : Results.StatusCode(410);
+    }
+
+    private static async Task<IResult> Cancel(Guid id,HttpContext context,NpgsqlDataSource db,CancellationToken ct)
+    {
+        var token=Token(context);
+        if (token is null) return Results.Unauthorized();
+        await using var cmd=db.CreateCommand($"SELECT app.cancel_reading(s.account_id,$2) FROM ({SessionQuery}) s");
+        cmd.Parameters.AddWithValue(token);
+        cmd.Parameters.AddWithValue(id);
+        var result=await cmd.ExecuteScalarAsync(ct);
+        if (result is null) return Results.Unauthorized();
+        return result is true ? Results.NoContent() : Results.NotFound();
+    }
 
     // Both direct and notification links resolve through the current account's active session.
     private static byte[]? Token(HttpContext context)
