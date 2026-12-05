@@ -1,7 +1,27 @@
 appId: com.faleyna.preview
 ---
 - launchApp
-- assertVisible: "Günün niyeti"
+- tapOn: "Günün niyeti"
 - extendedWaitUntil:
     visible: "Bugün .*"
+    timeout: 20000
+- assertVisible: "Paylaş"
+- tapOn: "Geri"
+- tapOn: "Günlük burç"
+- tapOn: "Koç"
+- extendedWaitUntil:
+    visible: "Koç · Günlük burç"
+    timeout: 10000
+- assertVisible:
+    id: "daily-body"
+- tapOn: "Paylaş"
+- stopApp
+- launchApp
+- tapOn: "Yorum seç"
+- extendedWaitUntil:
+    visible: "Rüya"
     timeout: 15000
+- tapOn: "Rüya"
+- assertVisible: "Sonuç en erken 5 dakika sonra açılır."
+- tapOn: "Deneme yorumcusu"
+- assertVisible: "Seçilen yorumcu: Deneme yorumcusu · Standart toplam 5 Ametist"

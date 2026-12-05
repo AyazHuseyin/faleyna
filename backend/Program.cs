@@ -30,6 +30,7 @@ app.Use(async (context, next) =>
     }
 });
 app.MapProductApi();
+app.MapDaily();
 app.MapGet("/openapi/v1.json", () => Results.Stream(
     typeof(ProductApi).Assembly.GetManifestResourceStream("Faleyna.Contract.V1")!, "application/json"));
 

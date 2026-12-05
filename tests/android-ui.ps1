@@ -30,24 +30,45 @@ try {
     & $adb -s $serial install -r $apk
     if ($LASTEXITCODE -ne 0) { throw 'APK kurulamadı.' }
     & $adb -s $serial shell am start --display 0 -n com.faleyna.preview/com.faleyna.MainActivity
-    for ($i=0; $i -lt 60; $i++) {
-        $null = & $adb -s $serial shell uiautomator dump --windows /data/local/tmp/faleyna-window.xml 2>$null
-        $ui = & $adb -s $serial shell cat /data/local/tmp/faleyna-window.xml 2>$null
-        if ("$ui" -match 'kendime acele|merak ettiğim|merak etti') {
-            & $adb -s $serial shell screencap -p /data/local/tmp/faleyna-intention.png
-            & $adb -s $serial pull /data/local/tmp/faleyna-intention.png (Join-Path $ProjectRoot '.artifacts/android-intention.png')
-            'Android emülatöründe PostgreSQL örnek metni görüldü.'
-            return
+    function FindLabel([string]$label,[switch]$Tap) {
+        for ($try=0; $try -lt 35; $try++) {
+            $null=& $adb -s $serial shell uiautomator dump /data/local/tmp/faleyna-window.xml 2>$null
+            $raw=& $adb -s $serial shell cat /data/local/tmp/faleyna-window.xml
+            try {
+                [xml]$tree=$raw -join ''
+                $node=$tree.SelectNodes('//node') | Where-Object {
+                    $_.GetAttribute('text').Contains($label) -or $_.GetAttribute('content-desc').Contains($label)
+                } | Select-Object -Last 1
+                if($node){
+                    if($Tap){
+                        $coords=[regex]::Matches($node.GetAttribute('bounds'),'\d+') | ForEach-Object { [int]$_.Value }
+                        & $adb -s $serial shell input tap ([int](($coords[0]+$coords[2])/2)) ([int](($coords[1]+$coords[3])/2))
+                    }
+                    return
+                }
+            } catch [System.Xml.XmlException] {}
+            Start-Sleep -Milliseconds 350
         }
-        if ($i % 5 -eq 0) {
-            & $adb -s $serial shell screencap -p /data/local/tmp/faleyna-primary.png
-            $null = & $adb -s $serial pull /data/local/tmp/faleyna-primary.png (Join-Path $ProjectRoot '.artifacts/android-primary.png')
-            $labels = [regex]::Matches("$ui",'(?:text|content-desc)="([^"]+)"') | ForEach-Object { $_.Groups[1].Value } | Select-Object -First 10
-            Write-Host ("Ekranda görülen: " + ($labels -join ' / '))
-        }
-        Start-Sleep -Seconds 2
+        throw "Ekranda bulunamadı: $label"
     }
-    throw 'Android ekranında beklenen örnek metin zamanında görülmedi.'
+    FindLabel 'Günün niyeti' -Tap
+    FindLabel 'Paylaş'
+    & $adb -s $serial shell input keyevent 4
+    FindLabel 'Günlük burç' -Tap
+    FindLabel 'Koç' -Tap
+    FindLabel 'Paylaş' -Tap
+    Start-Sleep -Seconds 1
+    & $adb -s $serial shell input keyevent 4
+    FindLabel 'Koç · Günlük burç'
+    FindLabel 'Geri' -Tap
+    FindLabel 'Geri' -Tap
+    FindLabel 'Yorum seç' -Tap
+    FindLabel 'Rüya' -Tap
+    FindLabel 'Deneme yorumcusu' -Tap
+    FindLabel 'Standart toplam 5 Ametist'
+    & $adb -s $serial shell screencap -p /data/local/tmp/faleyna-product.png
+    & $adb -s $serial pull /data/local/tmp/faleyna-product.png (Join-Path $ProjectRoot '.artifacts/android-product.png')
+    'Android: günlük niyet, burç, paylaşım, geri ve yorumcu seçimi doğrulandı.'
 } finally {
     if ($device -and !$device.HasExited) {
         & $adb -s $serial emu kill 2>$null | Out-Null

@@ -56,6 +56,8 @@ try {
     if ([string]::IsNullOrWhiteSpace($result.message)) { throw 'Niyet alınamadı.' }
     if ($api.HasExited) { throw 'Test API süreci beklenmedik şekilde kapandı.' }
     if ($AndroidEmulator) {
+        & $psql -X -v ON_ERROR_STOP=1 -f (Join-Path $root 'tests/mobile-fixture.sql')
+        CheckExit
         & (Join-Path $PSScriptRoot 'android-ui.ps1') -ProjectRoot $root -TestDirectory $work -Avd $AndroidEmulator
     }
     & $psql -X -v ON_ERROR_STOP=1 -c 'UPDATE preview.intentions SET enabled = false'

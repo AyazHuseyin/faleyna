@@ -18,11 +18,13 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-          cache: npm
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '10.0.x'
       - run: npm ci
+      - name: Simülatörü aynı makinedeki kabul API’sine bağla
+        run: |
+          sed -i '' 's|https://api.faleyna.com|http://localhost:5080|; s/simulateNoFill = false/simulateNoFill = true/' mobile/environment.js
       - run: pod install --project-directory=ios
       - name: Simülatör ve uygulama
         run: |
@@ -39,16 +41,13 @@ jobs:
           pg="$(brew --prefix postgresql@16)/bin"
           "$pg/initdb" -D "$RUNNER_TEMP/pg" -U faleyna_ci --auth=trust --encoding=UTF8
           "$pg/pg_ctl" -D "$RUNNER_TEMP/pg" -l "$RUNNER_TEMP/pg.log" -o '-h 127.0.0.1 -p 55432' -w start
-          "$pg/psql" -h 127.0.0.1 -p 55432 -U faleyna_ci -d postgres -v ON_ERROR_STOP=1 -f db/preview/001_intentions.sql
+          export PGHOST=127.0.0.1 PGPORT=55432 PGUSER=faleyna_ci PGDATABASE=postgres
+          pwsh -NoProfile -File db/migrate.ps1 -Psql "$pg/psql"
+          "$pg/psql" -v ON_ERROR_STOP=1 -f tests/mobile-fixture.sql
           dotnet build backend/Faleyna.Api.csproj
           dotnet backend/bin/Debug/net10.0/Faleyna.Api.dll > "$RUNNER_TEMP/api.log" 2>&1 &
-          curl --retry 15 --retry-connrefused --retry-delay 1 -fsS http://127.0.0.1:5080/api/preview/intention | jq -e '.message | length > 0'
+          curl --retry 15 --retry-connrefused --retry-delay 1 -fsS http://127.0.0.1:5080/api/v1/daily/intention | jq -e '.body | length > 0'
       - name: Niyetin ekranda görünmesini doğrula
         run: |
           brew install mobile-dev-inc/tap/maestro
           maestro --device "$DEVICE" test tests/ios-preview.yaml
-          xcrun simctl io "$DEVICE" screenshot "$RUNNER_TEMP/niyet.png"
-      - uses: actions/upload-artifact@v4
-        with:
-          name: ios-niyet
-          path: ${{ runner.temp }}/niyet.png

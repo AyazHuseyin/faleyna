@@ -7,6 +7,13 @@ $other=[guid]::NewGuid()
 $ready=[guid]::NewGuid()
 $hidden=[guid]::NewGuid()
 $foreign=[guid]::NewGuid()
+foreach($kind in 'intention','koc','boga','ikizler','yengec','aslan','basak','terazi','akrep','yay','oglak','kova','balik'){
+    $url="$BaseUrl/api/v1/daily/$kind"
+    $first=Invoke-RestMethod $url
+    $second=Invoke-RestMethod "$($url)?locale=tr"
+    if(!$first.body -or $first.body -ne $second.body -or $first.day -ne $second.day){throw "Daily cache mismatch: $kind"}
+}
+if((Invoke-WebRequest "$BaseUrl/api/v1/daily/koc?locale=xx" -SkipHttpErrorCheck).StatusCode -ne 404){throw 'Unsupported daily locale'}
 $contract=Invoke-RestMethod "$BaseUrl/openapi/v1.json"
 if($contract.info.version -ne '1.0.0' -or $contract.paths.PSObject.Properties.Count -eq 0){throw 'V1 contract missing'}
 function Sql([string]$query) {

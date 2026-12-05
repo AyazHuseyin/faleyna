@@ -46,6 +46,7 @@ done
   printf "CREATE ROLE faleyna_worker LOGIN PASSWORD '%s';\n" "$WORKER_PASSWORD"
   printf '\\endif\n'
   echo 'GRANT USAGE ON SCHEMA app TO faleyna_worker;'
+  echo 'GRANT EXECUTE ON FUNCTION app.daily_message(text,text,timestamptz) TO faleyna_api;'
   echo 'GRANT EXECUTE ON FUNCTION app.make_quote(uuid,text,text),app.confirm_input(uuid,uuid,uuid,text,text[]),app.cancel_reading(uuid,uuid) TO faleyna_api;'
   echo 'GRANT EXECUTE ON FUNCTION app.maintain_data() TO faleyna_worker;'
 } | "${sql[@]}"
