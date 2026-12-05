@@ -9,6 +9,11 @@ Teknik önizleme `preview` şemasında çalışır. Yeni veri modeli `app` şema
 | 003 | İstek ve tekil tekrar anahtarı, durum geçişi, sıralı kart seçimi, sonuç, okunma/beğeni, saat dilimine duyarlı zaman ve sahiplik filtreli imleçli geçmiş. API sahibin kimliğini oturumdan sağlayacaktır. |
 | 004 | Cüzdan, kullanılabilir ve rezerve bakiye, hareket, fiyat teklifi, rezerv, kota, mağaza işlemi, reklam ve iade. Uygulama hareketi ve bakiye değişimini aynı transaction içinde post_entry ile yazar. Mağaza doğrulaması ve kota politikası sonraki servis işidir. |
 | 005 | İş, kilit süresi, tekrar deneme zamanı, bildirim olayı, sürümlü talimat/model ve günlük toplu maliyet. Ses ve sosyal ürünler henüz seçilmedi. Seçim olursa ilgili şema yeni migration olarak eklenecek. |
+| 006 | Katalog için minimum istemci sürümü ve yorumcu başına günlük ücretsiz hak. |
+| 007 | Geçici kahve fotoğrafı, işlem sonunda silme ve bir saatlik süre sınırı, son on tamamlanmış sonuç ve süresi dolmuş işlerin geri kazanılması. Mantıksal yedeklerde geçici medya satırları hariç tutulmalıdır. |
+| 008 | Süreli teklif, onay, rezerv, tek sefer tahsilat, iptal/iade, tekil günlük hak ve worker işlem sahipliği. V1 HTTP onayı yazılı rüya ve üç kartlı tarot girdilerini kabul eder. |
+
+API kullanıcıyı geçerli oturumdan çözer. Docker kurulumunda API ve bakım worker'ı ayrı PostgreSQL hesapları kullanır. [Ortam ve dağıtım kaydı](../docs/UAT.md)
 
 Her migration kilit altında tek transaction olarak çalışır. Başarıyla uygulanan dosyanın sürümü ve SHA-256 özeti kaydedilir. Uygulanmış dosyaya düzenleme yerine yeni numaralı dosya eklenir. Başarısız migration önceki şemayı korur. Başarıyla yayımlanmış sürümün geri alınması uyumlu önceki uygulama ve gerektiğinde ayrı veri geri yükleme planı gerektirir.
 

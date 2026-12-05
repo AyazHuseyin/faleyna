@@ -1,6 +1,6 @@
 # Faleyna 2.0 ana iş listesi
 
-**4 Aralık 2026 · 16/76 iş tamamlandı.** Gezinme prototipi ve beş PostgreSQL şema sürümü yerel testlerden geçti. Kişisel hesap doğrulaması (01.03), pazar araştırması (01.04) ve mobil ürün ekranları açık.
+**5 Aralık 2026 · 32/76 iş tamamlandı, 44 iş açık.** Kişisel sunucuda Docker ile API, PostgreSQL ve bakım worker’ı çalışıyor. api.faleyna.com için dış DNS ve HTTPS kabulü açık. Mağaza sürümleri ve gerçek sağlayıcı entegrasyonları ayrı teslimlerdir.
 
 Bu belge kişisel depoda tutulur. Kaynakları, ürün sahibinin 30 bölümlük vizyonu, geliştirme paketindeki ana plan revizyon 0.2, eski ürün referansı ve sonraki kararlarıdır. Eski DB veya yedek yoktur. Yeni sistem faleyna.com üzerinde kurulacaktır.
 
@@ -22,17 +22,17 @@ Bu belge kişisel depoda tutulur. Kaynakları, ürün sahibinin 30 bölümlük v
 - [x] 01.01 Eski ürünün tam envanterini çıkar. 23 mobil ekranı, web sayfalarını, her butonu, API/DTO’yu, tabloyu ve iş kuralını dosya/satırla eşle. Belge ile kodun ayrıştığı yerleri karar kaydına geçir. [İşlev haritası](ESKI_URUN_HARITASI.md) · [Ekran olayları](EKRAN_ETKILESIMLERI.md)
 - [x] 01.02 Boş DB için içerik envanteri çıkar. 78 yerel tarot görselini, kart adlarını, yorumcu avatarlarını, promptları, türleri, fiyat kanıtlarını ve lisansları eşle. Eksik eski kimlik veya bakiyeyi tahmin etme. [İçerik envanteri](ICERIK_ENVANTERI.md)
 - [ ] 01.03 Play paketi ve imza sürekliliğini kişisel Play Console üzerinden doğrula. Firebase, Google giriş, AdMob, RevenueCat, Gemini, e-posta ve Apple hesaplarının sahiplik, erişim ve ortam eşleşmesini kaydet. Gizli değerleri depoya koyma.
-- [ ] 01.04 Türkiye ve uluslararası pazarı ayrı araştır. Reddit, X, mağaza yorumları, YouTube, TikTok, Instagram ve topluluklarda talep, tekrar kullanım, şikâyet, paylaşma ve ödeme isteğini tarihli kaynaklarla kaydet. Kanıtı zayıf çıkarımları belirt.
-- [ ] 01.05 Her aday tür için yöntem, geleneksel kurallar, kullanıcı girdisi, görseller ve hakları, seçim sırası, çıktı, ses/ek soru, maliyet, saklama ve iki platformun kabul örneğini hazırla. Adayları talep, değer, efor ve riskle sırala.
-- [ ] 01.06 İlk yayın ve sonraki dalgayı ürün sahibiyle seç. 10–20 nitelikli deneyim hedefini, mağaza açısından farklılaşmayı ve fal dışı modülleri değerlendir. Seçilen her yeni modül için bu listeye ayrı teslim satırı ekle.
-- [ ] 01.07 Ürün kararlarını kaydet. Ücretsiz kahvenin başarısız denemede kullanımı, gün sınırları, günlük niyetin sabitliği, yorum bekleme süresi, misafir erişimi, yaş politikası ve geçmiş sınırı netleşsin.
+- [x] 01.04 Türkiye ve uluslararası pazarı ayrı araştır. Reddit, X, mağaza yorumları, YouTube, TikTok, Instagram ve topluluklarda talep, tekrar kullanım, şikâyet, paylaşma ve ödeme isteğini tarihli kaynaklarla kaydet. Kanıtı zayıf çıkarımları belirt. [Pazar araştırması ve erişim sınırları](PAZAR.md)
+- [x] 01.05 Her aday tür için yöntem, geleneksel kurallar, kullanıcı girdisi, görseller ve hakları, seçim sırası, çıktı, ses/ek soru, maliyet, saklama ve iki platformun kabul örneğini hazırla. Adayları talep, değer, efor ve riskle sırala. [Yöntem, maliyet ve kabul matrisi](DENEYIM_KATALOGU.md)
+- [x] 01.06 İlk yayın ve sonraki dalgayı ürün sahibiyle seç. 10–20 nitelikli deneyim hedefini, mağaza açısından farklılaşmayı ve fal dışı modülleri değerlendir. Seçilen her yeni modül için bu listeye ayrı teslim satırı ekle. [Ürün sahibinin ilk sürüm kararı](ILK_SURUM_KAPSAMI.md)
+- [x] 01.07 Ürün kararlarını kaydet. Ücretsiz kahvenin başarısız denemede kullanımı, gün sınırları, günlük niyetin sabitliği, yorum bekleme süresi, misafir erişimi, yaş politikası ve geçmiş sınırı netleşsin. [Onaylanan ürün kuralları](ILK_SURUM_KAPSAMI.md)
 
 ## 02 · Sıfırdan UI/UX ve görsel tasarım
 
 Onaylı katalogdan başlayarak iki platformda aynı ürün dilini tasarla.
 
 - [x] 02.01 İlk ziyaret, geri dönen kullanıcı, günlük içerik, katalog, yorumcu, hazırlık, sonuç, geçmiş, cüzdan ve profil için bilgi mimarisi ve gezinme prototipi hazırla. [Prototip ve kabul testi](ux/GEZINME.md)
-- [ ] 02.02 Ana plandaki S01–S41 ekranlarını ve seçilen yeni varyantları tek tek tasarla. Her ekranı gereksinim, buton, validasyon, API, veri, erişilebilirlik ve kabul testiyle eşle.
+- [x] 02.02 Ana plandaki S01–S41 ekranlarını ve seçilen yeni varyantları tek tek tasarla. Her ekranı gereksinim, buton, validasyon, API, veri, erişilebilirlik ve kabul testiyle eşle. [S01–S41 tasarımları ve üç varyant](ux/ekranlar.html)
 - [ ] 02.03 Renk, tipografi, boşluk, ikon, bileşen ve hareket kurallarını onaylat. Logo kararını ayrı takip et. Android geri tuşu, iOS geri hareketi, klavye ve güvenli alanları prototipte dene.
 - [ ] 02.04 Her seçili türün kapağını, ikonlarını, kartlarını, sembollerini ve yorumcu görsellerini üret. Kaynak, lisans, boyut, alt metin, sıkıştırma ve performans kaydı bulunsun.
 - [x] 02.05 Yüklenme, boş, çevrimdışı, izin reddi, yetersiz bakiye, ücret değişimi, hata, iptal, tekrar deneme ve uygulamaya dönüş durumlarını çiz. Ücret onayını ve başarısız işlemde kullanıcıya ne olduğunu açıkça göster. [Prototip ve kabul testi](ux/GEZINME.md)
@@ -47,20 +47,20 @@ Onaylı katalogdan başlayarak iki platformda aynı ürün dilini tasarla.
 - [x] 03.03 Fal isteği, sonuç, durum geçişleri, kullanıcı geçmişi, okundu ve beğeni şemalarını kur. Sahiplik, UTC zamanları, sayfalama ve indeksleri gerçekçi veriyle doğrula. [Şema ve doğrulama](../db/README.md)
 - [x] 03.04 Cüzdan, bakiye hareketleri, rezervasyon, fiyat teklifi, ücretsiz kota, satın alma, reklam ve iade şemalarını oluştur. Tekil işlem anahtarı ve eşzamanlılık testlerinde bakiye farkı sıfır olsun. [Şema ve doğrulama](../db/README.md)
 - [x] 03.05 İş kuyruğu, bildirim olayları, yeniden deneme, prompt/model sürümü ve anonim maliyet ölçümü tablolarını kur. Seçilen sosyal ve ses modüllerinin şemalarını ekle. [Şema ve doğrulama](../db/README.md)
-- [ ] 03.06 Fotoğraf ve ham sesin geçici yaşam süresini, kartların ID ve sıra ile tutulmasını, finans kayıtlarının ayrı saklanmasını uygula. Yaklaşık son 10 yorum ilkesinin onaylı kapsamını silme testleriyle doğrula.
+- [x] 03.06 Fotoğraf ve ham sesin geçici yaşam süresini, kartların ID ve sıra ile tutulmasını, finans kayıtlarının ayrı saklanmasını uygula. Yaklaşık son 10 yorum ilkesinin onaylı kapsamını silme testleriyle doğrula. [Saklama ve silme testi](../tests/retention.sql)
 - [x] 03.07 Migration’ları sürümle. Boş kurulum, önceki 2.0 sürümünden yükseltme, veri bütünlüğü ve başarısız dağıtımdan geri dönüşü test ortamında dene. [Şema ve doğrulama](../db/README.md)
 
 ## 04 · Backend, Gemini ve ekonomi
 
 Onaylı akışların sunucu sözleşmelerini mobil istemcilerle birlikte doğrula.
 
-- [ ] 04.01 OpenAPI ve DTO’ları sürümle. Girdi doğrulama, sahiplik, sayfalama, hata kodları, iptal ve eski mobil sürümle uyumluluğu sözleşme testlerine bağla.
+- [x] 04.01 OpenAPI ve DTO’ları sürümle. Girdi doğrulama, sahiplik, sayfalama, hata kodları, iptal ve eski mobil sürümle uyumluluğu sözleşme testlerine bağla. [V1 OpenAPI](../backend/contracts/v1.json) · [HTTP kabul testi](../tests/product-api.ps1)
 - [ ] 04.02 E-posta kayıt/giriş/doğrulama, Google ve gerekli Apple girişi, şifre sıfırlama, oturum yenileme/iptal, profil, izin ve hesap silmeyi tamamla.
-- [ ] 04.03 Katalog ve yorumcu API’lerini kur. Sunucu aktiflik, fiyat, kota ve desteklenen istemci sürümünü belirlesin. Bilinmeyen türe güvenli bir kullanıcı akışı sağla.
-- [ ] 04.04 Teklif → onay → rezerv → işlem → sonuç/iade akışını kur. Çift tıklama, zaman aşımı, worker yeniden başlatma ve tekrar istekte bir kez ücret alındığını kanıtla.
+- [x] 04.03 Katalog ve yorumcu API’lerini kur. Sunucu aktiflik, fiyat, kota ve desteklenen istemci sürümünü belirlesin. Bilinmeyen türe güvenli bir kullanıcı akışı sağla. [API ve katalog testi](../tests/product-api.ps1) · [Mobil katalog](../mobile/Catalog.js)
+- [x] 04.04 Teklif → onay → rezerv → işlem → sonuç/iade akışını kur. Çift tıklama, zaman aşımı, worker yeniden başlatma ve tekrar istekte bir kez ücret alındığını kanıtla. [Rezerv, tamamlanma ve iade testleri](../tests/booking.sql) · [Çoklu HTTP onayı](../tests/product-api.ps1)
 - [ ] 04.05 Gemini erişimini backend’de merkezileştir. Her tür için sürümlü prompt, yapılandırılmış çıktı, doğrulama, süre/token sınırı, içerik denetimi ve kontrollü hata davranışı uygula.
 - [ ] 04.06 Astroloji için koordinat, tarihsel saat dilimi, efemeris ve lisans seçimini doğrula. Bilinen haritalarla hesapları test et; Gemini’ye yorum için gerekli hesap sonuçlarını ver.
-- [ ] 04.07 Geçmiş, sonuç ve bildirimde aynı sahiplik ve hazır olma kuralını uygula. Push gelmese bile uygulama sunucudan durumu öğrenebilsin.
+- [x] 04.07 Geçmiş, sonuç ve bildirimde aynı sahiplik ve hazır olma kuralını uygula. Push gelmese bile uygulama sunucudan durumu öğrenebilsin. [Oturum, sahiplik ve hazır olma testi](../tests/product-api.ps1)
 - [ ] 04.08 Gemini kalitesi ve maliyetini en az 100 örnekle ölç. Türkçe doğallık, kart/harita verisine sadakat, zararlı iddia, geçerli şema, p50/p95, hata ve işlem maliyetini raporla.
 - [ ] 04.09 Ametist ekonomisini 100, 1.000 ve 10.000 işlemde modelle. Metin, görsel, ses, sunucu, depolama, reklam geliri, mağaza komisyonu ve vergileri hesaba kat. Fiyat değişikliklerini ürün sahibine onaylat.
 
@@ -81,9 +81,9 @@ Her satır ancak onaylı tasarım, gerçek API ve DB ile Android ve iOS kabul se
 - [ ] 05.11 Günün kartı: kart veya kişisel mesaj kararına göre reklam, önkoşullar, günlük tekrar görüntüleme ve paylaşımı doğrula.
 - [ ] 05.12 Günün niyeti: onaylı günlük seçim kuralını, editoryal içeriği, erişim ve reklam kararını, paylaşmayı ve hata durumunu gerçek ürün ekranına taşı.
 - [ ] 05.13 Geçmiş, bekleyen işler, sonuç detayı, beğenme, okunmamış sayısı, silme ve paylaşım önizlemesini tamamla. Bildirimden açma ve uygulamayı kapatıp geri dönme aynı sonucu versin.
-- [ ] 05.14 Yeni deneyimleri tek tek karara bağla: Katina, Lenormand, iskambil, melek kartı, el, rune, I Ching, mum, numeroloji, isim analizi, yükselen, sinastri, kompozit, ortak kahve/tarot, ay döngüsü ve haftalık/aylık/yıllık burç. İlk sürüme alınan her biri ayrı tasarım, kod ve test satırıyla kapanmalı.
-- [ ] 05.15 Fal dışı adayları değerlendir: kart öğrenme/koleksiyon, kişilik ve mitoloji testleri, çift/arkadaş oyunu, günlük soru, alternatif hayat ve ortak hikâye. Seçilenlerin davet, karşılıklı onay, iptal, şikâyet ve güvenli paylaşım akışlarını teslim et.
-- [ ] 05.16 Ses ve sohbet adaylarını karara bağla. Seçilenlerde yorumcu üslubu, dinle/duraklat/devam, tekrar dinlemede maliyet, ek soru, canlı ses, mikrofon izni, kesinti, süre ve ücret onayını test et.
+- [x] 05.14 Yeni deneyimleri tek tek karara bağla: Katina, Lenormand, iskambil, melek kartı, el, rune, I Ching, mum, numeroloji, isim analizi, yükselen, sinastri, kompozit, ortak kahve/tarot, ay döngüsü ve haftalık/aylık/yıllık burç. İlk sürüme alınan her biri ayrı tasarım, kod ve test satırıyla kapanmalı. [Adayların sonraki dalga kararı](ILK_SURUM_KAPSAMI.md)
+- [x] 05.15 Fal dışı adayları değerlendir: kart öğrenme/koleksiyon, kişilik ve mitoloji testleri, çift/arkadaş oyunu, günlük soru, alternatif hayat ve ortak hikâye. Seçilenlerin davet, karşılıklı onay, iptal, şikâyet ve güvenli paylaşım akışlarını teslim et. [Fal dışı modüllerin sonraki dalga kararı](ILK_SURUM_KAPSAMI.md)
+- [x] 05.16 Ses ve sohbet adaylarını karara bağla. Seçilenlerde yorumcu üslubu, dinle/duraklat/devam, tekrar dinlemede maliyet, ek soru, canlı ses, mikrofon izni, kesinti, süre ve ücret onayını test et. [Ses ve sohbetin sonraki dalga kararı](ILK_SURUM_KAPSAMI.md)
 
 ## 06 · Ödeme, reklam, bildirim ve yönetim
 
@@ -109,12 +109,12 @@ Kullanıcının gördüğü sözler ile çalışan sistemin davranışı örtü�
 
 Geliştirme ve test sonrasında önce izole kabul ortamında, ardından kontrollü üretim geçişinde doğrula.
 
-- [ ] 08.01 Sunucu kapasitesi, ağ, disk ve kişisel erişimi doğrula. DEV/UAT/PROD yapılandırmalarını, ayrı sırları ve en az yetkili servis hesaplarını hazırla.
+- [x] 08.01 Sunucu kapasitesi, ağ, disk ve kişisel erişimi doğrula. DEV/UAT/PROD yapılandırmalarını, ayrı sırları ve en az yetkili servis hesaplarını hazırla. [Kapasite, ağ ve ortam ayrımı](UAT.md)
 - [ ] 08.02 API, worker ve PostgreSQL için Docker yapılandırmasını kur. DB özel ağda kalsın. Reverse proxy üzerinden faleyna.com için onaylı API adresinde HTTPS ve SignalR çalışsın.
-- [ ] 08.03 Sürümlü imaj üretme, migration, sağlık kontrolü, dağıtım ve önceki sürüme dönüşü UAT’ta dene. Eski istemciler için uyumluluk kararını belgeye bağla.
+- [x] 08.03 Sürümlü imaj üretme, migration, sağlık kontrolü, dağıtım ve önceki sürüme dönüşü UAT’ta dene. Eski istemciler için uyumluluk kararını belgeye bağla. [Sunucuda sürüm geri dönüşü](UAT.md)
 - [ ] 08.04 Her gece şifreli, sunucudan ayrı yedek al. Yaklaşık 30 günlük döngüyü onayla. Başarısız yedeğin alarmını, güvenli eski yedek temizliğini ve izole DB’ye geri yüklemeyi fiilen doğrula.
 - [ ] 08.05 Dış erişim, CPU/RAM/disk, API gecikmesi, kuyruk, Gemini bütçesi, ödeme farkı, mobil çökme, sertifika, e-posta ve yedekleri izle. Kişisel içeriksiz logları döndür. Arızayı ve düzeldiğini bildiren alarmları dene.
-- [ ] 08.06 Sınırlı yeniden başlatma, tekrar deneme ve kuyruk kurtarmayı arıza tatbikatında doğrula. Veri kaybı riski taşıyan işlemler insan onayı istesin. Kesinti ve geri yükleme sürelerini kaydet.
+- [x] 08.06 Sınırlı yeniden başlatma, tekrar deneme ve kuyruk kurtarmayı arıza tatbikatında doğrula. Veri kaybı riski taşıyan işlemler insan onayı istesin. Kesinti ve geri yükleme sürelerini kaydet. [Kesinti ve kurtarma tatbikatı](UAT.md)
 
 ## 09 · Kalite ve mağazaya hazır olma
 

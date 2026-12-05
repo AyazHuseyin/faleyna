@@ -25,6 +25,8 @@ Kaynak revizyonundaki backend, infra ve db/migrations klasörleri aynı sürüm 
 
 Tatbikat yalnız faleyna_uat projesini kullanır. Başarılı veya yarıda kalan çalıştırma DB/API/worker'ı tekrar başlatır. Temizlik yalnız o çalıştırmanın benzersiz sentetik hesabını kapsar. [Tekrar çalıştırma betiği](../infra/uat-drill.sh)
 
+d2da6fb imajı ve sekizinci migration ile tatbikat tekrarlandı. Süresi dolan iş 3 saniyede, DB 8 saniyede geri geldi. Önceki imaja geçiş ve geri dönüş toplam 6 saniye sürdü. Son kontrolde API ve worker d2da6fb imajından çalışıyordu. Sunucuda OpenAPI v1 belgesi okundu. DEV, UAT ve PROD için bağımsız parola dosyalarının izinleri 0600 doğrulandı. Yalnız UAT servisleri başlatıldı.
+
 ## Adres ve yayın sınırı
 
 Ürün sahibinin seçtiği tek API adresi api.faleyna.com. Alan adının bu sunucuyu çözmesi ve kendisini kapsayan sertifika dış HTTPS kabulünün önkoşullarıdır. Ana sitenin sertifikası faleyna.com ve www.faleyna.com için düzenlenmiştir. Alan adı betiği mevcut ana siteyi değiştirmeden ayrı Nginx sunucu bloğu kurar. [Alan adı kurulumu](../infra/api-domain.sh)
