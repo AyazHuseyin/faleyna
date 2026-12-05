@@ -13,6 +13,9 @@ if [[ ! -e "$envfile" ]]; then
   printf 'DB_ADMIN_PASSWORD=%s\nAPI_PASSWORD=%s\n' "$(openssl rand -hex 32)" "$(openssl rand -hex 32)" > "$credentials"
   mv "$credentials" "$envfile"
 fi
+if ! grep -q '^WORKER_PASSWORD=' "$envfile"; then
+  printf 'WORKER_PASSWORD=%s\n' "$(openssl rand -hex 32)" >> "$envfile"
+fi
 source "$envfile"
 compose=(docker compose --env-file "$envfile" --project-name "faleyna_$FALEYNA_ENV" -f infra/compose.yml)
 "${compose[@]}" build api
@@ -43,6 +46,12 @@ done
   printf '\\endif\n'
   echo 'GRANT USAGE ON SCHEMA app TO faleyna_api;'
   echo 'GRANT SELECT ON app.kind,app.offering,app.advisor,app.session,app.reading,app.result,app.migration TO faleyna_api;'
+  printf "SELECT NOT EXISTS(SELECT FROM pg_roles WHERE rolname='faleyna_worker') AS needed \\gset\n"
+  printf '\\if :needed\n'
+  printf "CREATE ROLE faleyna_worker LOGIN PASSWORD '%s';\n" "$WORKER_PASSWORD"
+  printf '\\endif\n'
+  echo 'GRANT USAGE ON SCHEMA app TO faleyna_worker;'
+  echo 'GRANT EXECUTE ON FUNCTION app.maintain_data() TO faleyna_worker;'
 } | "${sql[@]}"
-"${compose[@]}" up -d --no-build api
+"${compose[@]}" up -d --no-build api worker
 curl --retry 20 --retry-all-errors --retry-delay 1 -fsS "http://127.0.0.1:${API_PORT:-15080}/health/ready"

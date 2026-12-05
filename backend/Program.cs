@@ -4,6 +4,13 @@ var builder = WebApplication.CreateBuilder(args);
 var connection = builder.Configuration.GetConnectionString("Faleyna")
     ?? throw new InvalidOperationException("ConnectionStrings__Faleyna ayarlanmalı.");
 builder.Services.AddSingleton(_ => NpgsqlDataSource.Create(connection));
+if (builder.Configuration["ServiceRole"] == "maintenance")
+{
+    builder.Services.AddHostedService<MaintenanceWorker>();
+    using var worker = builder.Build();
+    await ((IHost)worker).RunAsync();
+    return;
+}
 var app = builder.Build();
 app.Use(async (context, next) =>
 {

@@ -1,4 +1,5 @@
 import React, {useEffect, useState} from 'react';
+import Catalog from './Catalog';
 import {ActivityIndicator, Platform, Pressable, ScrollView, StyleSheet, Text, View} from 'react-native';
 
 const host = Platform.OS === 'android' ? '10.0.2.2' : 'localhost';
@@ -7,6 +8,7 @@ export default function App() {
   const [attempt, setAttempt] = useState(0);
   const [state, setState] = useState({status: 'loading'});
   useEffect(() => {
+    if (!__DEV__) return;
     const controller = new AbortController();
     let active = true;
     const timeout = setTimeout(() => controller.abort(), 10000);
@@ -30,14 +32,15 @@ export default function App() {
 
   return <ScrollView contentContainerStyle={styles.page}>
     <Text style={styles.brand}>Faleyna</Text>
-    <View style={styles.card}>
+    {__DEV__ && <View style={styles.card}>
       <Text accessibilityRole="header" style={styles.title}>Günün niyeti</Text>
       {state.status === 'loading' ? <ActivityIndicator accessibilityLabel="Niyet yükleniyor" color="#6f3d78" /> :
         <Text accessibilityLiveRegion="polite" style={styles.message}>{state.message ??
           (state.status === 'empty' ? 'Şimdilik bir niyet bulunmuyor.' : 'Niyet yüklenemedi. Biraz sonra tekrar deneyebilirsin.')}</Text>}
       {['error','empty'].includes(state.status) && <Pressable accessibilityRole="button" style={styles.button}
         onPress={() => setAttempt(value => value + 1)}><Text style={styles.buttonText}>Tekrar dene</Text></Pressable>}
-    </View>
+    </View>}
+    <Catalog baseUrl={__DEV__ ? `http://${host}:5080` : 'https://api.faleyna.com'} />
   </ScrollView>;
 }
 

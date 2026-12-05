@@ -19,6 +19,8 @@ Kullanıcı, katalogdan yöntem ve gerekli girdileri görerek deneyim seçer. Ü
 
 ## Sonraki sürüme bırakılan adaylar
 
+Ürün sahibinin ayrıca onayladığı kurallara göre başarısız kahvede ücretsiz hak iade edilir. Günlük hak Europe/Istanbul gece yarısında yenilenir ve günün niyeti gün boyunca sabit kalır. Sonuç en erken beş dakika sonra açılır. Misafir katalogda gezebilir. Her hesap için sonuçları hazır olan son on tamamlanmış yorum saklanır. İlk sürüm 18 yaş ve üzeri için tasarlanır.
+
 | Adaylar | Sonraki değerlendirmede çözülmesi gereken konu |
 | --- | --- |
 | Katina, Lenormand, iskambil, melek kartları | Her deste için yöntem, görsel hakları ve içerik kalitesi |

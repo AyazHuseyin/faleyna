@@ -32,3 +32,5 @@ if($LASTEXITCODE){throw 'Şema kabul testi başarısız'}
 if($LASTEXITCODE){throw 'Eşzamanlı cüzdan testi başarısız'}
 if((Sql 'SELECT available=10 AND held=100 AND available=(SELECT sum(available_delta) FROM app.ledger) AND held=(SELECT sum(held_delta) FROM app.ledger) FROM app.wallet') -ne 't'){throw 'Bakiye mutabakatı başarısız'}
 'Şema, yükseltme ve 100 eşzamanlı işleme ait mutabakat geçti.'
+& $psql -X -v ON_ERROR_STOP=1 -f (Join-Path $PSScriptRoot 'retention.sql')
+if($LASTEXITCODE){throw 'Saklama ve kuyruk testi başarısız'}
