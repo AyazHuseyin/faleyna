@@ -2,7 +2,7 @@
   "openapi": "3.0.3",
   "info": {
     "title": "Faleyna API",
-    "version": "1.3.0"
+    "version": "1.4.0"
   },
   "servers": [
     {
@@ -538,12 +538,16 @@
     },
     "/profile/consents": { "post": { "operationId": "setConsent", "security": [{ "session": [] }], "responses": { "204": { "description": "Güncellendi" } } } },
     "/support": { "post": { "operationId": "createSupport", "responses": { "201": { "description": "Kaydedildi" } } } },
+    "/catalog/decks/{deck}/cards": { "get": { "operationId": "deckCards", "responses": { "200": { "description": "Deste kartları" }, "404": { "description": "Deste bulunamadı" } } } },
     "/devices": { "post": { "operationId": "upsertDevice", "security": [{ "session": [] }], "responses": { "204": { "description": "Kaydedildi" } } } },
+    "/devices/{id}": { "delete": { "operationId": "deleteDevice", "security": [{ "session": [] }], "responses": { "204": { "description": "Kaldırıldı" } } } },
+    "/notifications": { "get": { "operationId": "notifications", "security": [{ "session": [] }], "responses": { "200": { "description": "Bildirimler ve okunmamış sayısı" } } } },
     "/quotes/{id}/confirm-coffee": { "post": { "operationId": "confirmCoffee", "security": [{ "session": [] }], "responses": { "200": { "description": "Alındı" }, "422": { "description": "Geçersiz fotoğraf" } } } },
     "/readings/pending": { "get": { "operationId": "pendingReadings", "security": [{ "session": [] }], "responses": { "200": { "description": "Bekleyenler" } } } },
     "/readings/{id}/read": { "post": { "operationId": "markRead", "security": [{ "session": [] }], "responses": { "204": { "description": "Okundu" } } } },
     "/readings/{id}/like": { "post": { "operationId": "setLiked", "security": [{ "session": [] }], "responses": { "204": { "description": "Güncellendi" } } } },
     "/wallet": { "get": { "operationId": "getWallet", "security": [{ "session": [] }], "responses": { "200": { "description": "Cüzdan" } } } },
+    "/wallet/quota": { "get": { "operationId": "walletQuota", "security": [{ "session": [] }], "responses": { "200": { "description": "Günlük ücretsiz hak durumu" } } } },
     "/wallet/packs": { "get": { "operationId": "walletPacks", "responses": { "200": { "description": "Ametist paketleri" } } } },
     "/wallet/ad-reward": { "post": { "operationId": "recordAdReward", "security": [{ "session": [] }], "responses": { "200": { "description": "İşlendi" } } } },
     "/webhooks/revenuecat": { "post": { "operationId": "revenuecatWebhook", "responses": { "200": { "description": "Mutabakat sonucu" }, "401": { "description": "Geçersiz sır" } } } }

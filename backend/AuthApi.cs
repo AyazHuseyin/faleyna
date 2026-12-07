@@ -1,6 +1,10 @@
+using System.Collections.Concurrent;
+using System.Net;
+using System.Net.Mail;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Threading.Channels;
 using Npgsql;
 
 internal static class AuthSession
@@ -53,18 +57,63 @@ internal static class PasswordHasher
 
 internal static class OidcVerifier
 {
+    private static readonly ConcurrentDictionary<string, (DateTimeOffset ExpiresAt, string JwksJson)> JwksCache = new();
+
     private static byte[] DecodeBase64Url(string input)
     {
         var s = input.Replace('-', '+').Replace('_', '/');
         return Convert.FromBase64String(s.PadRight(s.Length + (4 - s.Length % 4) % 4, '='));
     }
 
+    public static async Task<(string Subject, string Email)?> VerifyAsync(
+        string idToken,
+        string provider,
+        IConfiguration config,
+        IHttpClientFactory httpFactory,
+        CancellationToken ct)
+    {
+        string? jwksJson = provider == "google" ? config["Auth:GoogleJwksJson"] : config["Auth:AppleJwksJson"];
+        string? expectedAud = provider == "google" ? config["Auth:GoogleClientId"] : config["Auth:AppleBundleId"];
+        if (string.IsNullOrWhiteSpace(expectedAud)) return null;
+
+        if (string.IsNullOrWhiteSpace(jwksJson))
+        {
+            var jwksUrl = provider == "google"
+                ? (config["Auth:GoogleJwksUrl"] ?? "https://www.googleapis.com/oauth2/v3/certs")
+                : (config["Auth:AppleJwksUrl"] ?? "https://appleid.apple.com/auth/keys");
+            if (JwksCache.TryGetValue(jwksUrl, out var cached) && cached.ExpiresAt > DateTimeOffset.UtcNow)
+            {
+                jwksJson = cached.JwksJson;
+            }
+            else
+            {
+                try
+                {
+                    using var client = httpFactory.CreateClient();
+                    client.Timeout = TimeSpan.FromSeconds(5);
+                    jwksJson = await client.GetStringAsync(jwksUrl, ct);
+                    JwksCache[jwksUrl] = (DateTimeOffset.UtcNow.AddHours(1), jwksJson);
+                }
+                catch
+                {
+                    return null;
+                }
+            }
+        }
+        return VerifyTokenJson(idToken, provider, jwksJson, expectedAud);
+    }
+
     public static (string Subject, string Email)? Verify(string idToken, string provider, IConfiguration config)
+    {
+        string? jwksJson = provider == "google" ? config["Auth:GoogleJwksJson"] : config["Auth:AppleJwksJson"];
+        string? expectedAud = provider == "google" ? config["Auth:GoogleClientId"] : config["Auth:AppleBundleId"];
+        return VerifyTokenJson(idToken, provider, jwksJson, expectedAud);
+    }
+
+    private static (string Subject, string Email)? VerifyTokenJson(string idToken, string provider, string? jwksJson, string? expectedAud)
     {
         var parts = idToken.Split('.');
         if (parts.Length != 3) return null;
-        string? jwksJson = provider == "google" ? config["Auth:GoogleJwksJson"] : config["Auth:AppleJwksJson"];
-        string? expectedAud = provider == "google" ? config["Auth:GoogleClientId"] : config["Auth:AppleBundleId"];
         if (string.IsNullOrWhiteSpace(jwksJson) || string.IsNullOrWhiteSpace(expectedAud)) return null;
 
         try
@@ -117,6 +166,60 @@ internal static class OidcVerifier
     }
 }
 
+internal sealed record EmailDispatch(string To, string Subject, string Body);
+
+internal sealed class EmailQueue
+{
+    private readonly Channel<EmailDispatch> _channel = Channel.CreateBounded<EmailDispatch>(
+        new BoundedChannelOptions(250) { FullMode = BoundedChannelFullMode.DropOldest });
+
+    public void Enqueue(string to, string subject, string body)
+    {
+        if (!string.IsNullOrWhiteSpace(to))
+            _channel.Writer.TryWrite(new EmailDispatch(to.Trim(), subject, body));
+    }
+
+    public IAsyncEnumerable<EmailDispatch> ReadAllAsync(CancellationToken ct) => _channel.Reader.ReadAllAsync(ct);
+}
+
+internal sealed class SmtpEmailDispatcher(EmailQueue queue, IConfiguration config, ILogger<SmtpEmailDispatcher> log) : BackgroundService
+{
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        await foreach (var item in queue.ReadAllAsync(stoppingToken))
+        {
+            var host = config["Email:SmtpHost"];
+            if (string.IsNullOrWhiteSpace(host)) continue;
+
+            try
+            {
+                var port = config.GetValue<int?>("Email:SmtpPort") ?? 587;
+                var from = config["Email:FromAddress"] ?? "destek@faleyna.com";
+                var user = config["Email:SmtpUser"];
+                var pass = config["Email:SmtpPassword"];
+                var passFile = config["Email:SmtpPasswordFile"];
+                if (string.IsNullOrWhiteSpace(pass) && !string.IsNullOrWhiteSpace(passFile) && File.Exists(passFile))
+                    pass = File.ReadAllText(passFile).Trim();
+
+                using var client = new SmtpClient(host.Trim(), port) { EnableSsl = port != 25 };
+                if (!string.IsNullOrWhiteSpace(user) && !string.IsNullOrWhiteSpace(pass))
+                    client.Credentials = new NetworkCredential(user.Trim(), pass);
+
+                using var mail = new MailMessage(from.Trim(), item.To, item.Subject, item.Body);
+                await client.SendMailAsync(mail, stoppingToken);
+            }
+            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+            {
+                break;
+            }
+            catch
+            {
+                log.LogWarning("E-posta gönderimi geçici bir hata aldı.");
+            }
+        }
+    }
+}
+
 internal static class AuthApi
 {
     private static readonly TimeSpan SessionTtl = TimeSpan.FromHours(12);
@@ -153,6 +256,7 @@ internal static class AuthApi
         api.MapDelete("/profile", DeleteProfile);
         api.MapPost("/support", CreateSupport);
         api.MapPost("/devices", UpsertDevice);
+        api.MapDelete("/devices/{id:guid}", DeleteDevice);
     }
 
     private static async Task<object> IssueSession(Guid accountId, NpgsqlDataSource db, CancellationToken ct)
@@ -169,7 +273,7 @@ internal static class AuthApi
         return new { accessToken = access, refreshToken = refresh, expiresAt = DateTimeOffset.UtcNow.Add(SessionTtl) };
     }
 
-    private static async Task<IResult> Register(RegisterInput input, NpgsqlDataSource db, CancellationToken ct)
+    private static async Task<IResult> Register(RegisterInput input, NpgsqlDataSource db, EmailQueue emailQueue, CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(input.Email) || input.Email.Length > 254 ||
             input.Password is not { Length: >= 8 and <= 128 } || input.DisplayName?.Length > 100)
@@ -183,6 +287,7 @@ internal static class AuthApi
         cmd.Parameters.AddWithValue(AuthSession.HashSecret(code));
         cmd.Parameters.AddWithValue(CodeTtl);
         var accountId = (Guid)(await cmd.ExecuteScalarAsync(ct))!;
+        emailQueue.Enqueue(input.Email, "Faleyna e-posta doğrulama kodunuz", $"Doğrulama kodunuz: {code}\nBu kod 15 dakika geçerlidir.");
         return Results.Created($"/api/v1/profile", new { accountId, verificationRequired = true });
     }
 
@@ -197,7 +302,7 @@ internal static class AuthApi
         return ok ? Results.NoContent() : Results.BadRequest(new { code = "invalid_or_expired_code" });
     }
 
-    private static async Task<IResult> ResendVerification(EmailOnlyInput input, NpgsqlDataSource db, CancellationToken ct)
+    private static async Task<IResult> ResendVerification(EmailOnlyInput input, NpgsqlDataSource db, EmailQueue emailQueue, CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(input.Email)) return Results.BadRequest();
         var code = RandomNumberGenerator.GetInt32(100_000, 1_000_000).ToString();
@@ -205,7 +310,8 @@ internal static class AuthApi
         cmd.Parameters.AddWithValue(input.Email);
         cmd.Parameters.AddWithValue(AuthSession.HashSecret(code));
         cmd.Parameters.AddWithValue(CodeTtl);
-        await cmd.ExecuteScalarAsync(ct);
+        if (await cmd.ExecuteScalarAsync(ct) is Guid)
+            emailQueue.Enqueue(input.Email, "Faleyna e-posta doğrulama kodunuz", $"Doğrulama kodunuz: {code}\nBu kod 15 dakika geçerlidir.");
         return Results.NoContent();
     }
 
@@ -225,11 +331,11 @@ internal static class AuthApi
         return Results.Ok(await IssueSession(id, db, ct));
     }
 
-    private static async Task<IResult> OAuth(OAuthInput input, IConfiguration config, NpgsqlDataSource db, CancellationToken ct)
+    private static async Task<IResult> OAuth(OAuthInput input, IConfiguration config, IHttpClientFactory httpFactory, NpgsqlDataSource db, CancellationToken ct)
     {
         if (input.Provider is not ("google" or "apple") || string.IsNullOrWhiteSpace(input.IdToken))
             return Results.BadRequest();
-        var claims = OidcVerifier.Verify(input.IdToken, input.Provider, config);
+        var claims = await OidcVerifier.VerifyAsync(input.IdToken, input.Provider, config, httpFactory, ct);
         if (claims is null) return Results.Unauthorized();
         await using var cmd = db.CreateCommand("SELECT account_id FROM app.oauth_login($1,$2,$3,$4,$5)");
         cmd.Parameters.AddWithValue(input.Provider);
@@ -266,7 +372,7 @@ internal static class AuthApi
         return await cmd.ExecuteScalarAsync(ct) is true ? Results.NoContent() : Results.Unauthorized();
     }
 
-    private static async Task<IResult> ForgotPassword(EmailOnlyInput input, NpgsqlDataSource db, CancellationToken ct)
+    private static async Task<IResult> ForgotPassword(EmailOnlyInput input, NpgsqlDataSource db, EmailQueue emailQueue, CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(input.Email)) return Results.BadRequest();
         var code = RandomNumberGenerator.GetInt32(100_000, 1_000_000).ToString();
@@ -274,7 +380,8 @@ internal static class AuthApi
         cmd.Parameters.AddWithValue(input.Email);
         cmd.Parameters.AddWithValue(AuthSession.HashSecret(code));
         cmd.Parameters.AddWithValue(CodeTtl);
-        await cmd.ExecuteScalarAsync(ct);
+        if (await cmd.ExecuteScalarAsync(ct) is Guid)
+            emailQueue.Enqueue(input.Email, "Faleyna parola sıfırlama kodunuz", $"Parola sıfırlama kodunuz: {code}\nBu kod 15 dakika geçerlidir.");
         return Results.NoContent();
     }
 
@@ -374,5 +481,17 @@ internal static class AuthApi
         cmd.Parameters.AddWithValue((object?)input.PushToken ?? DBNull.Value);
         var ok = await cmd.ExecuteScalarAsync(ct) is true;
         return ok ? Results.NoContent() : Results.Unauthorized();
+    }
+
+    private static async Task<IResult> DeleteDevice(Guid id, HttpContext context, NpgsqlDataSource db, CancellationToken ct)
+    {
+        var token = AuthSession.TokenHash(context);
+        if (token is null) return Results.Unauthorized();
+        await using var cmd = db.CreateCommand($"SELECT app.remove_device(s.account_id,$2) FROM ({AuthSession.Query}) s");
+        cmd.Parameters.AddWithValue(token);
+        cmd.Parameters.AddWithValue(id);
+        var res = await cmd.ExecuteScalarAsync(ct);
+        if (res is null) return Results.Unauthorized();
+        return res is true ? Results.NoContent() : Results.NotFound();
     }
 }

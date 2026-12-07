@@ -33,6 +33,9 @@ if (builder.Configuration["ServiceRole"] == "maintenance")
     await ((IHost)worker).RunAsync();
     return;
 }
+builder.Services.AddHttpClient();
+builder.Services.AddSingleton<EmailQueue>();
+builder.Services.AddHostedService<SmtpEmailDispatcher>();
 builder.Services.AddSignalR();
 builder.Services.AddHostedService<OutboxDispatcher>();
 var app = builder.Build();
@@ -90,7 +93,7 @@ if (app.Environment.IsDevelopment())
 app.MapGet("/health/live", () => Results.Ok());
 app.MapGet("/health/ready", async (NpgsqlDataSource db, CancellationToken ct) =>
 {
-    await using var query = db.CreateCommand("SELECT EXISTS(SELECT FROM app.migration WHERE version=14)");
+    await using var query = db.CreateCommand("SELECT EXISTS(SELECT FROM app.migration WHERE version=15)");
     return await query.ExecuteScalarAsync(ct) is true ? Results.Ok() : Results.StatusCode(503);
 });
 app.Run();

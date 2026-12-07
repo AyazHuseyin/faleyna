@@ -1,8 +1,15 @@
 import React, {useEffect, useState} from 'react';
-import {Pressable, Switch, Text, TextInput, View} from 'react-native';
+import {Linking, NativeModules, Pressable, Switch, Text, TextInput, View} from 'react-native';
 import {apiRequest, saveSession} from './api';
 import {Action} from './Daily';
 import {palette, ui} from './theme';
+
+const LEGAL_URLS = [
+  ['Gizlilik Politikası', 'https://faleyna.com/privacy.html'],
+  ['Kullanım Koşulları', 'https://faleyna.com/terms.html'],
+  ['Hesap ve Veri Silme', 'https://faleyna.com/account-deletion.html'],
+  ['Destek Sayfası', 'https://faleyna.com/support.html'],
+];
 
 export default function AuthScreen({session, onSessionChange}) {
   const [mode, setMode] = useState('login');
@@ -14,11 +21,35 @@ export default function AuthScreen({session, onSessionChange}) {
   const [terms, setTerms] = useState(false);
   const [privacy, setPrivacy] = useState(false);
   const [profile, setProfile] = useState(null);
+  const [notifStatus, setNotifStatus] = useState('unknown');
+  const [deviceInfo, setDeviceInfo] = useState(null);
   const [subject, setSubject] = useState('');
   const [message, setMessage] = useState('');
   const [status, setStatus] = useState('');
   const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
+
+  async function syncDeviceState(activeSession = session) {
+    const devMod = NativeModules.FaleynaDevice;
+    if (!devMod) return;
+    try {
+      const [info, nStatus] = await Promise.all([
+        devMod.getDeviceInfo?.(),
+        devMod.getNotificationStatus?.(),
+      ]);
+      if (info) setDeviceInfo(info);
+      if (nStatus) setNotifStatus(nStatus);
+      if (activeSession?.accessToken && info?.deviceId) {
+        await apiRequest('/devices', {
+          method: 'POST',
+          body: {deviceId: info.deviceId, platform: info.platform, pushToken: info.pushToken || null},
+          session: activeSession,
+          onSessionChange,
+        });
+      }
+    } catch {}
+  }
 
   async function refreshProfile(active = session) {
     if (!active) {
@@ -36,11 +67,13 @@ export default function AuthScreen({session, onSessionChange}) {
 
   useEffect(() => {
     refreshProfile(session);
+    syncDeviceState(session);
   }, [session?.accessToken]);
 
   async function submitAuth() {
     setError('');
     setStatus('');
+    setBusy(true);
     try {
       if (mode === 'register') {
         const policies = [];
@@ -77,13 +110,71 @@ export default function AuthScreen({session, onSessionChange}) {
           ? '18 yaş ve kullanım/gizlilik onayları gerekli.'
           : e.code === 'email_not_verified'
             ? 'Önce e-posta adresini doğrulamalısın.'
-            : e.message,
+            : e.code === 'email_exists'
+              ? 'Bu e-posta adresi zaten kayıtlı.'
+              : e.code === 'invalid_or_expired_code'
+                ? 'Doğrulama kodu geçersiz veya süresi dolmuş.'
+                : e.message,
       );
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function resendCode() {
+    if (!email.trim()) {
+      setError('Önce e-posta adresini gir.');
+      return;
+    }
+    setError('');
+    setStatus('');
+    try {
+      await apiRequest('/auth/resend-verification', {method: 'POST', body: {email}});
+      setStatus('Eğer hesap varsa yeni doğrulama kodu e-postana gönderildi.');
+    } catch (e) {
+      setError(e.message);
+    }
+  }
+
+  async function toggleNotificationPermission() {
+    const devMod = NativeModules.FaleynaDevice;
+    if (!devMod?.requestNotificationPermission) {
+      setStatus('Bu cihazda bildirim modülü yok.');
+      return;
+    }
+    const nextStatus = await devMod.requestNotificationPermission();
+    setNotifStatus(nextStatus);
+    if (nextStatus === 'granted') {
+      await syncDeviceState(session);
+      setStatus('Hazır yorum bildirimleri açıldı.');
+    } else {
+      setError('Bildirim izni reddedildi. Cihaz ayarlarından açabilirsin.');
+    }
+  }
+
+  async function toggleConsent(codeName, granted) {
+    setError('');
+    try {
+      await apiRequest('/profile/consents', {
+        method: 'POST',
+        body: {code: codeName, version: 1, granted},
+        session,
+        onSessionChange,
+      });
+      await refreshProfile(session);
+      setStatus('İzin tercihi güncellendi.');
+    } catch (e) {
+      setError(e.message);
     }
   }
 
   async function logout() {
     setError('');
+    try {
+      if (deviceInfo?.deviceId && session?.accessToken) {
+        await apiRequest(`/devices/${deviceInfo.deviceId}`, {method: 'DELETE', session, onSessionChange});
+      }
+    } catch {}
     try {
       await apiRequest('/auth/logout', {method: 'POST', session, onSessionChange});
     } catch {}
@@ -120,6 +211,10 @@ export default function AuthScreen({session, onSessionChange}) {
   }
 
   async function sendSupport() {
+    if (!subject.trim() || !message.trim()) {
+      setError('Konu ve mesaj alanları gerekli.');
+      return;
+    }
     setError('');
     setStatus('');
     try {
@@ -193,26 +288,32 @@ export default function AuthScreen({session, onSessionChange}) {
           {(mode === 'verify' || mode === 'reset') && (
             <TextInput
               accessibilityLabel="Doğrulama kodu"
-              placeholder="Doğrulama kodu"
+              placeholder="6 haneli doğrulama kodu"
+              keyboardType="number-pad"
               value={code}
               onChangeText={setCode}
               style={ui.input}
             />
           )}
           <Action
+            variant="primary"
+            disabled={busy}
             title={
-              mode === 'register'
-                ? 'Kayıt ol'
-                : mode === 'verify'
-                  ? 'Doğrula'
-                  : mode === 'forgot'
-                    ? 'Kod gönder'
-                    : mode === 'reset'
-                      ? 'Parolayı güncelle'
-                      : 'Giriş yap'
+              busy
+                ? 'İşleniyor...'
+                : mode === 'register'
+                  ? 'Kayıt ol'
+                  : mode === 'verify'
+                    ? 'Doğrula'
+                    : mode === 'forgot'
+                      ? 'Kod gönder'
+                      : mode === 'reset'
+                        ? 'Parolayı güncelle'
+                        : 'Giriş yap'
             }
             onPress={submitAuth}
           />
+          {mode === 'verify' && <Action title="Kodu tekrar gönder" onPress={resendCode} />}
           <View style={ui.row}>
             <Pressable onPress={() => setMode(mode === 'login' ? 'register' : 'login')}>
               <Text style={{color: palette.primary, fontWeight: '600', paddingVertical: 8}}>
@@ -229,13 +330,16 @@ export default function AuthScreen({session, onSessionChange}) {
         </View>
       ) : (
         <View style={ui.card}>
-          <Text accessibilityRole="header" style={ui.heading}>Profilin</Text>
+          <Text accessibilityRole="header" style={ui.heading}>
+            Profilin
+          </Text>
           {profile && (
             <>
               <Text style={ui.body}>{profile.email}</Text>
               <Text style={ui.muted}>
                 Kullanılabilir: {profile.wallet.available} Ametist · Rezervde: {profile.wallet.held} Ametist
               </Text>
+              <Text style={ui.muted}>Aktif onaylar: {(profile.consents || []).join(', ') || 'Yok'}</Text>
             </>
           )}
           <TextInput
@@ -245,14 +349,24 @@ export default function AuthScreen({session, onSessionChange}) {
             onChangeText={setDisplayName}
             style={ui.input}
           />
-          <Action title="Kaydet" onPress={saveProfile} />
+          <Action variant="primary" title="Profili kaydet" onPress={saveProfile} />
+          <View style={ui.softCard}>
+            <Text style={ui.body}>Bildirim izni: {notifStatus === 'granted' ? 'Açık' : 'Kapalı'}</Text>
+            <Action title={notifStatus === 'granted' ? 'Bildirim iznini yenile' : 'Bildirimleri aç'} onPress={toggleNotificationPermission} />
+            {profile?.consents && (
+              <Action
+                title={profile.consents.includes('privacy') ? 'Gizlilik onayını gözden geçir (aktif)' : 'Gizlilik onayını yeniden ver'}
+                onPress={() => toggleConsent('privacy', !profile.consents.includes('privacy'))}
+              />
+            )}
+          </View>
           <Action title="Çıkış yap" onPress={logout} />
           {!confirmDelete ? (
             <Action title="Hesabı sil" onPress={() => setConfirmDelete(true)} />
           ) : (
             <View style={{gap: 8}}>
-              <Text style={ui.error}>Bu işlem profilini ve kişisel yorumlarını siler.</Text>
-              <Action title="Hesabımı kalıcı olarak sil" onPress={deleteAccount} />
+              <Text style={ui.error}>Bu işlem profilini, cihaz kayıtlarını ve kişisel yorumlarını siler.</Text>
+              <Action variant="danger" title="Hesabımı kalıcı olarak sil" onPress={deleteAccount} />
               <Action title="Vazgeç" onPress={() => setConfirmDelete(false)} />
             </View>
           )}
@@ -260,7 +374,9 @@ export default function AuthScreen({session, onSessionChange}) {
       )}
 
       <View style={ui.card}>
-        <Text accessibilityRole="header" style={ui.heading}>Destek · destek@faleyna.com</Text>
+        <Text accessibilityRole="header" style={ui.heading}>
+          Destek · destek@faleyna.com
+        </Text>
         <TextInput accessibilityLabel="Konu" placeholder="Konu" value={subject} onChangeText={setSubject} style={ui.input} />
         <TextInput
           accessibilityLabel="Mesaj"
@@ -271,6 +387,19 @@ export default function AuthScreen({session, onSessionChange}) {
           style={[ui.input, ui.textArea]}
         />
         <Action title="Talep gönder" onPress={sendSupport} />
+      </View>
+
+      <View style={ui.card}>
+        <Text accessibilityRole="header" style={ui.heading}>
+          Yasal belgeler ve bilgilendirme
+        </Text>
+        <View style={ui.row}>
+          {LEGAL_URLS.map(([label, url]) => (
+            <Pressable key={url} accessibilityRole="link" onPress={() => Linking.openURL(url).catch(() => {})}>
+              <Text style={{color: palette.primary, fontWeight: '600', paddingVertical: 6, marginRight: 10}}>{label}</Text>
+            </Pressable>
+          ))}
+        </View>
       </View>
 
       {!!error && <Text style={ui.error}>{error}</Text>}

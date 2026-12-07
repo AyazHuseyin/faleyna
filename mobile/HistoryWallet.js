@@ -1,31 +1,58 @@
 import React, {useEffect, useState} from 'react';
 import {Share, Text, View} from 'react-native';
-import {apiRequest, subscribeReadingUpdates} from './api';
-import {Action} from './Daily';
+import {apiRequest, newUuid, subscribeReadingUpdates} from './api';
+import {Action, formatCardTitle} from './Daily';
+import {showRewardedAmethystAd} from './dailyAd';
+import {ChartWheel} from './ReadingForms';
 import {ui} from './theme';
 
-export default function HistoryWallet({session, onSessionChange, initialReadingId}) {
+const REASON_TR = {
+  hold: 'Rezervasyon',
+  capture: 'Tamamlanan yorum',
+  release: 'İptal / başarısız iade',
+  ad_reward: 'Reklam ödülü',
+  'purchase:google_play': 'Google Play satın alma',
+  'purchase:app_store': 'App Store satın alma',
+  'refund:google_play': 'Google Play iadesi',
+  'refund:app_store': 'App Store iadesi',
+};
+
+function remainingLabel(readyAt) {
+  const diff = Math.max(0, Math.floor((Date.parse(readyAt) - Date.now()) / 1000));
+  if (diff <= 0) return 'Hazırlanıyor';
+  const mins = Math.floor(diff / 60);
+  const secs = diff % 60;
+  return `${mins} dk ${secs} sn sonra açılır`;
+}
+
+export default function HistoryWallet({session, onSessionChange, initialReadingId, onUnreadChange}) {
   const [pending, setPending] = useState([]);
   const [history, setHistory] = useState([]);
   const [wallet, setWallet] = useState(null);
   const [packs, setPacks] = useState([]);
   const [detail, setDetail] = useState(null);
+  const [adBusy, setAdBusy] = useState(false);
+  const [status, setStatus] = useState('');
   const [error, setError] = useState('');
 
   async function loadAll() {
     if (!session) return;
     setError('');
     try {
-      const [p, h, w, pk] = await Promise.all([
+      const [p, h, w, pk, notif] = await Promise.all([
         apiRequest('/readings/pending', {session, onSessionChange}),
         apiRequest('/history?limit=10', {session, onSessionChange}),
         apiRequest('/wallet', {session, onSessionChange}),
         apiRequest('/wallet/packs'),
+        apiRequest('/notifications', {session, onSessionChange}).catch(() => null),
       ]);
       setPending(p || []);
       setHistory(h || []);
       setWallet(w);
       setPacks(pk || []);
+      if (notif && typeof notif.unreadCount === 'number') {
+        onUnreadChange?.(notif.unreadCount);
+      }
     } catch (e) {
       setError(e.message);
     }
@@ -38,6 +65,7 @@ export default function HistoryWallet({session, onSessionChange, initialReadingI
       setDetail(r);
       if (r.state === 'complete' && !r.readAt) {
         await apiRequest(`/readings/${id}/read`, {method: 'POST', session, onSessionChange});
+        await loadAll();
       }
     } catch (e) {
       setError(e.message);
@@ -49,6 +77,7 @@ export default function HistoryWallet({session, onSessionChange, initialReadingI
     try {
       await apiRequest(`/readings/${id}/cancel`, {method: 'POST', body: {}, session, onSessionChange});
       await loadAll();
+      setStatus('İstek iptal edildi ve varsa Ametist/ücretsiz hak iade edildi.');
     } catch (e) {
       setError(e.message);
     }
@@ -69,8 +98,39 @@ export default function HistoryWallet({session, onSessionChange, initialReadingI
       await apiRequest(`/readings/${id}`, {method: 'DELETE', session, onSessionChange});
       setDetail(null);
       await loadAll();
+      setStatus('Yorum kaydı silindi.');
     } catch (e) {
       setError(e.message);
+    }
+  }
+
+  async function earnRewardedAd() {
+    if (adBusy) return;
+    setAdBusy(true);
+    setError('');
+    setStatus('');
+    try {
+      const adRes = await showRewardedAmethystAd();
+      if (!adRes.earned) {
+        setError(
+          adRes.reason === 'closed_early'
+            ? 'Ödül için reklamı sonuna kadar izlemelisin.'
+            : 'Şu anda uygun ödüllü reklam bulunamadı. Biraz sonra tekrar dene.',
+        );
+        return;
+      }
+      const res = await apiRequest('/wallet/ad-reward', {
+        method: 'POST',
+        body: {network: 'admob', eventId: newUuid(), amount: 2},
+        session,
+        onSessionChange,
+      });
+      await loadAll();
+      setStatus(res.credited ? '+2 Ametist hesabına eklendi.' : 'Bu reklam ödülü daha önce işlenmiş.');
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setAdBusy(false);
     }
   }
 
@@ -83,12 +143,14 @@ export default function HistoryWallet({session, onSessionChange, initialReadingI
 
   useEffect(() => {
     if (initialReadingId && session) openReading(initialReadingId);
-  }, [initialReadingId]);
+  }, [initialReadingId, session?.accessToken]);
 
   if (!session) {
     return (
       <View style={ui.card}>
-        <Text accessibilityRole="header" style={ui.heading}>Geçmiş ve cüzdan</Text>
+        <Text accessibilityRole="header" style={ui.heading}>
+          Geçmiş ve cüzdan
+        </Text>
         <Text style={ui.muted}>Geçmiş yorumlarını ve Ametist bakiyeni görmek için Hesap ekranından giriş yap.</Text>
       </View>
     );
@@ -98,24 +160,46 @@ export default function HistoryWallet({session, onSessionChange, initialReadingI
     <View style={{gap: 12}}>
       {wallet && (
         <View style={ui.card}>
-          <Text accessibilityRole="header" style={ui.heading}>Ametistlerin</Text>
-          <Text style={ui.body}>Kullanılabilir: {wallet.available} Ametist · Rezervde: {wallet.held} Ametist</Text>
-          <Text style={ui.muted}>Son işlemler: {wallet.ledger.length} kayıt</Text>
+          <Text accessibilityRole="header" style={ui.heading}>
+            Ametistlerin
+          </Text>
+          <Text style={ui.body}>
+            Kullanılabilir: {wallet.available} Ametist · Rezervde: {wallet.held} Ametist
+          </Text>
+          <Action variant="primary" disabled={adBusy} title={adBusy ? 'Reklam açılıyor...' : 'Reklam izle (+2 Ametist)'} onPress={earnRewardedAd} />
           {packs.length > 0 && (
-            <Text style={ui.muted}>
-              Paketler (mağaza onayı bekleniyor): {packs.map(pk => pk.title).join(' · ')}
-            </Text>
+            <View style={ui.softCard}>
+              <Text style={ui.body}>Mağaza paketleri</Text>
+              <Text style={ui.muted}>{packs.map(pk => pk.title).join(' · ')}</Text>
+              <Text style={ui.muted}>Google Play ve App Store ürün tanımları eşlendiğinde uygulama içi satın alma buradan açılır.</Text>
+            </View>
+          )}
+          {wallet.ledger?.length > 0 && (
+            <View style={{gap: 4}}>
+              <Text style={ui.body}>Son bakiye hareketleri:</Text>
+              {wallet.ledger.slice(0, 6).map(item => (
+                <Text key={item.operation + item.createdAt} style={ui.muted}>
+                  {REASON_TR[item.reason] || item.reason}: {item.availableDelta >= 0 ? `+${item.availableDelta}` : item.availableDelta} Ametist · {item.createdAt.slice(0, 10)}
+                </Text>
+              ))}
+            </View>
           )}
         </View>
       )}
 
       {detail && (
         <View style={ui.card}>
-          <Text accessibilityRole="header" style={ui.heading}>Yorum durumu: {detail.state}</Text>
+          <Text accessibilityRole="header" style={ui.heading}>
+            Yorum durumu: {detail.state === 'complete' ? 'Hazır' : detail.state}
+          </Text>
+          {detail.cards?.length > 0 && (
+            <Text style={ui.muted}>Seçilen kartlar: {detail.cards.map(formatCardTitle).join(' → ')}</Text>
+          )}
           {detail.result ? (
             <>
-              <Text style={ui.body}>{detail.result.title || 'Yorumun hazır'}</Text>
+              <Text style={ui.title}>{detail.result.title || 'Yorumun hazır'}</Text>
               <Text style={ui.body}>{detail.result.message}</Text>
+              {detail.chart?.planets && <ChartWheel chart={detail.chart} title="Harita özeti" />}
               <Action title={detail.liked ? 'Beğenildi' : 'Beğen'} onPress={() => toggleLike(detail)} />
               <Action
                 title="Paylaş (kişisel alanlar gizli)"
@@ -123,7 +207,7 @@ export default function HistoryWallet({session, onSessionChange, initialReadingI
               />
             </>
           ) : (
-            <Text style={ui.muted}>İsteğin hazırlanıyor. Hazır olmadan içerik açılmaz.</Text>
+            <Text style={ui.muted}>İsteğin hazırlanıyor ({remainingLabel(detail.readyAt)}). Hazır olmadan içerik açılmaz.</Text>
           )}
           <Action title="Durumu yenile" onPress={() => openReading(detail.id)} />
           <Action title="Kaydı sil" onPress={() => deleteReading(detail.id)} />
@@ -132,13 +216,17 @@ export default function HistoryWallet({session, onSessionChange, initialReadingI
       )}
 
       <View style={ui.card}>
-        <Text accessibilityRole="header" style={ui.heading}>Bekleyen istekler</Text>
+        <Text accessibilityRole="header" style={ui.heading}>
+          Bekleyen istekler
+        </Text>
         {pending.length === 0 ? (
           <Text style={ui.muted}>Bekleyen istek yok.</Text>
         ) : (
           pending.map(p => (
-            <View key={p.id} style={{gap: 4}}>
-              <Text style={ui.body}>{p.kind} · {p.state}</Text>
+            <View key={p.id} style={ui.softCard}>
+              <Text style={ui.body}>
+                {p.kind} · {remainingLabel(p.readyAt)}
+              </Text>
               <Action title="Durumu gör" onPress={() => openReading(p.id)} />
               <Action title="İptal et ve iade al" onPress={() => cancelPending(p.id)} />
             </View>
@@ -147,17 +235,25 @@ export default function HistoryWallet({session, onSessionChange, initialReadingI
       </View>
 
       <View style={ui.card}>
-        <Text accessibilityRole="header" style={ui.heading}>Son yorumların</Text>
+        <Text accessibilityRole="header" style={ui.heading}>
+          Son yorumların
+        </Text>
         <Text style={ui.muted}>Hesabında en son 10 tamamlanmış ve hazır yorum saklanır.</Text>
         {history.length === 0 ? (
           <Text style={ui.muted}>Henüz tamamlanmış yorum yok.</Text>
         ) : (
           history.map(item => (
-            <Action key={item.id} title={`${item.kind} · ${item.createdAt.slice(0, 10)}`} onPress={() => openReading(item.id)} />
+            <Action
+              key={item.id}
+              title={`${!item.readAt ? '[Yeni] ' : ''}${item.title || item.kind} · ${item.createdAt.slice(0, 10)}`}
+              onPress={() => openReading(item.id)}
+            />
           ))
         )}
         <Action title="Yenile" onPress={loadAll} />
       </View>
+
+      {!!status && <Text style={ui.success}>{status}</Text>}
       {!!error && <Text style={ui.error}>{error}</Text>}
     </View>
   );

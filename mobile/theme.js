@@ -1,4 +1,4 @@
-import {StyleSheet} from 'react-native';
+import {Platform, StatusBar, StyleSheet} from 'react-native';
 
 export const palette = {
   bg: '#f4eee6',
@@ -17,9 +17,11 @@ export const palette = {
   success: '#2c6647',
 };
 
+const androidTop = Platform.OS === 'android' ? Math.max(StatusBar.currentHeight || 0, 12) : 0;
+
 export const ui = StyleSheet.create({
-  safe: {flex: 1, backgroundColor: palette.bg},
-  page: {padding: 20, gap: 12, paddingBottom: 32},
+  safe: {flex: 1, backgroundColor: palette.bg, paddingTop: androidTop},
+  page: {padding: 20, gap: 12, paddingBottom: 36},
   card: {
     borderRadius: 22,
     padding: 18,
@@ -28,9 +30,23 @@ export const ui = StyleSheet.create({
     borderTopColor: palette.accentBar,
     gap: 10,
   },
-  brand: {fontSize: 18, color: palette.primary, fontWeight: '600'},
-  title: {fontSize: 30, fontWeight: '600', color: palette.ink},
-  heading: {fontSize: 22, fontWeight: '600', color: palette.ink},
+  softCard: {
+    borderRadius: 18,
+    padding: 14,
+    backgroundColor: palette.surfaceAlt,
+    gap: 8,
+  },
+  brandRow: {flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between'},
+  brand: {fontSize: 18, color: palette.primary, fontWeight: '700'},
+  pill: {
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 999,
+    backgroundColor: palette.softButton,
+  },
+  pillText: {fontSize: 12, fontWeight: '600', color: palette.softButtonText},
+  title: {fontSize: 28, fontWeight: '700', color: palette.ink},
+  heading: {fontSize: 21, fontWeight: '600', color: palette.ink},
   body: {fontSize: 16, lineHeight: 24, color: palette.ink},
   muted: {fontSize: 14, lineHeight: 20, color: palette.muted},
   badge: {fontSize: 13, fontWeight: '600', color: palette.highlight},
@@ -49,6 +65,14 @@ export const ui = StyleSheet.create({
   },
   textArea: {minHeight: 110, textAlignVertical: 'top'},
   row: {flexDirection: 'row', flexWrap: 'wrap', gap: 8, alignItems: 'center'},
+  thumb: {
+    width: 72,
+    height: 72,
+    borderRadius: 12,
+    backgroundColor: palette.surfaceAlt,
+    borderWidth: 1,
+    borderColor: '#d9cdd4',
+  },
   tabBar: {
     flexDirection: 'row',
     backgroundColor: palette.surface,
@@ -59,7 +83,7 @@ export const ui = StyleSheet.create({
   },
   tabButton: {
     flex: 1,
-    minHeight: 46,
+    minHeight: 48,
     borderRadius: 12,
     alignItems: 'center',
     justifyContent: 'center',
@@ -72,6 +96,7 @@ export const ui = StyleSheet.create({
     fontSize: 12,
     fontWeight: '600',
     color: palette.muted,
+    textAlign: 'center',
   },
   tabTextActive: {
     color: palette.softButtonText,

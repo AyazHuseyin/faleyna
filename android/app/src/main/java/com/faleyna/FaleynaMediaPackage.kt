@@ -7,7 +7,7 @@ import com.facebook.react.uimanager.ViewManager
 
 class FaleynaMediaPackage : ReactPackage {
     override fun createNativeModules(reactContext: ReactApplicationContext): List<NativeModule> =
-        listOf(FaleynaMediaModule(reactContext))
+        listOf(FaleynaMediaModule(reactContext), FaleynaDeviceModule(reactContext))
 
     override fun createViewManagers(reactContext: ReactApplicationContext): List<ViewManager<*, *>> =
         emptyList()

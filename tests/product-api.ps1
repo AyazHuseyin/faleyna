@@ -32,7 +32,7 @@ foreach($kind in 'intention','koc','boga','ikizler','yengec','aslan','basak','te
 }
 if((HttpSend 'GET' "$BaseUrl/api/v1/daily/koc?locale=xx").StatusCode -ne 404){throw 'Unsupported daily locale'}
 $contract=(HttpSend 'GET' "$BaseUrl/openapi/v1.json").Content | ConvertFrom-Json
-if($contract.info.version -ne '1.3.0' -or !$contract.paths.'/daily/{kind}' -or !$contract.paths.'/auth/login' -or !$contract.paths.'/webhooks/revenuecat' -or !$contract.paths.'/wallet/packs'){throw 'V1 contract missing'}
+if($contract.info.version -ne '1.4.0' -or !$contract.paths.'/daily/{kind}' -or !$contract.paths.'/auth/login' -or !$contract.paths.'/webhooks/revenuecat' -or !$contract.paths.'/wallet/packs' -or !$contract.paths.'/notifications'){throw 'V1 contract missing'}
 function Sql([string]$query) {
     $query | & $Psql -Xq -v ON_ERROR_STOP=1
     if($LASTEXITCODE){throw 'API fixture failed'}
@@ -173,7 +173,13 @@ AuthPost 'profile/consents' @{code='privacy';version=1;granted=$false} 204 $auth
 AuthPost 'profile/consents' @{code='privacy';version=1;granted=$true} 204 $authHdr
 $sup=AuthPost 'support' @{subject='Yardım';message='Test destek mesajı'} 201 $authHdr
 if(!$sup.ticketId){throw 'Support ticket missing'}
-AuthPost 'devices' @{deviceId=[guid]::NewGuid();platform='android';pushToken='tok-test-1'} 204 $authHdr
+$devId=[guid]::NewGuid()
+AuthPost 'devices' @{deviceId=$devId;platform='android';pushToken='tok-test-1'} 204 $authHdr
+if((HttpSend 'DELETE' "$BaseUrl/api/v1/devices/$devId" $authHdr).StatusCode -ne 204){throw 'Device remove failed'}
+$cards78=(HttpSend 'GET' "$BaseUrl/api/v1/catalog/decks/legacy-tarot/cards" @{}).Content | ConvertFrom-Json
+if(@($cards78).Count -ne 78){throw 'Deck cards count mismatch'}
+$quota=(HttpSend 'GET' "$BaseUrl/api/v1/wallet/quota" $authHdr).Content | ConvertFrom-Json
+if($quota.kind -ne 'coffee' -or $quota.remainingToday -lt 1){throw 'Quota mismatch'}
 
 # Refresh rotation ve tekrar kullanımda oturum iptali
 $rot=AuthPost 'auth/refresh' @{refreshToken=$sess.refreshToken} 200
@@ -235,6 +241,8 @@ $sq=AuthPost 'quotes' @{kind='solar';advisor='sample'} 200 $authHdr2
 $null=AuthPost "quotes/$($sq.id)/confirm" @{requestKey=[guid]::NewGuid();solarReturn=@{birth=$nchart;year=2026;latitude=41.0;longitude=29.0;zone='Europe/Istanbul'}} 200 $authHdr2
 $pend=(HttpSend 'GET' "$BaseUrl/api/v1/readings/pending" $authHdr2).Content | ConvertFrom-Json
 if(@($pend).Count -lt 2){throw 'Pending readings missing'}
+$notifs=(HttpSend 'GET' "$BaseUrl/api/v1/notifications" $authHdr2).Content | ConvertFrom-Json
+if(@($notifs.items).Count -lt 2){throw 'Notifications list missing'}
 
 # 014: Cüzdan paketleri, RevenueCat webhook mutabakatı/iadesi ve SignalR Outbox
 $packs=(HttpSend 'GET' "$BaseUrl/api/v1/wallet/packs" @{}).Content | ConvertFrom-Json

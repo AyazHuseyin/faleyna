@@ -11,7 +11,9 @@ internal static class ProductApi
             Catalog(clientVersion, null, db, ct));
         api.MapGet("/catalog/{kind}/advisors", (string kind, int clientVersion, NpgsqlDataSource db, CancellationToken ct) =>
             Catalog(clientVersion, kind, db, ct));
+        api.MapGet("/catalog/decks/{deck}/cards", DeckCards);
         api.MapGet("/history", History);
+        api.MapGet("/notifications", Notifications);
         api.MapGet("/readings/pending", PendingReadings);
         api.MapGet("/readings/{id:guid}", Reading);
         api.MapPost("/readings/{id:guid}/read", MarkRead);
@@ -23,6 +25,7 @@ internal static class ProductApi
         api.MapPost("/quotes/{id:guid}/confirm-coffee", ConfirmCoffee);
         api.MapPost("/readings/{id:guid}/cancel", Cancel);
         api.MapGet("/wallet", GetWallet);
+        api.MapGet("/wallet/quota", GetQuota);
         api.MapPost("/wallet/ad-reward", RecordAdReward);
     }
 
@@ -44,6 +47,35 @@ internal static class ProductApi
         if (kind is not null && rows.Count == 0)
             return Results.NotFound(new { code="kind_unavailable", message="Bu deneyim şu anda kullanılamıyor.", catalog="/api/v1/catalog" });
         return Results.Ok(rows);
+    }
+
+    private sealed record DeckCard(string Code, string AssetKey, string Title);
+
+    private static string FormatCardTitle(string code)
+    {
+        var idx = code.IndexOf('-');
+        if (idx < 0) return code;
+        var num = code[..idx];
+        var rest = code[(idx + 1)..];
+        var last = rest.Contains('-') ? rest[(rest.LastIndexOf('-') + 1)..] : rest;
+        var pretty = string.Join(' ', last.Split('_', StringSplitOptions.RemoveEmptyEntries)
+            .Select(w => char.ToUpperInvariant(w[0]) + w[1..]));
+        return $"{num} · {pretty}";
+    }
+
+    private static async Task<IResult> DeckCards(string deck, NpgsqlDataSource db, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(deck) || deck.Length > 64) return Results.BadRequest();
+        await using var cmd = db.CreateCommand("SELECT code, asset_key FROM app.deck_cards($1)");
+        cmd.Parameters.AddWithValue(deck.Trim());
+        var rows = new List<DeckCard>();
+        await using var reader = await cmd.ExecuteReaderAsync(ct);
+        while (await reader.ReadAsync(ct))
+        {
+            var code = reader.GetString(0);
+            rows.Add(new DeckCard(code, reader.GetString(1), FormatCardTitle(code)));
+        }
+        return rows.Count == 0 ? Results.NotFound() : Results.Ok(rows);
     }
 
     private sealed record Offer(string Kind, string Title, string Advisor, string DisplayName, int Amethyst, int DailyFreeSlots);
@@ -156,22 +188,57 @@ internal static class ProductApi
         if (token is null) return Results.Unauthorized();
         await using var cmd = db.CreateCommand($"""
             SELECT r.id, CASE WHEN {Ready} THEN 'complete' WHEN r.state='complete' THEN 'processing' ELSE r.state END,
-                CASE WHEN {Ready} THEN x.body::text END, r.read_at, r.liked, r.ready_at
+                CASE WHEN {Ready} THEN x.body::text END, r.read_at, r.liked, r.ready_at,
+                r.kind, r.advisor
             FROM ({AuthSession.Query}) s LEFT JOIN app.reading r ON r.owner_id=s.account_id AND r.id=$2
             LEFT JOIN app.result x ON x.reading_id=r.id
             """);
         cmd.Parameters.AddWithValue(token);
         cmd.Parameters.AddWithValue(id);
-        await using var reader = await cmd.ExecuteReaderAsync(ct);
-        if (!await reader.ReadAsync(ct)) return Results.Unauthorized();
-        if (reader.IsDBNull(0)) return Results.NotFound();
+        string state;
+        string? bodyJson, advisor, kind;
+        DateTime? readAt;
+        DateTime readyAt;
+        bool? liked;
+        await using (var reader = await cmd.ExecuteReaderAsync(ct))
+        {
+            if (!await reader.ReadAsync(ct)) return Results.Unauthorized();
+            if (reader.IsDBNull(0)) return Results.NotFound();
+            state = reader.GetString(1);
+            bodyJson = reader.IsDBNull(2) ? null : reader.GetString(2);
+            readAt = reader.IsDBNull(3) ? null : reader.GetDateTime(3);
+            liked = reader.IsDBNull(4) ? null : reader.GetBoolean(4);
+            readyAt = reader.GetDateTime(5);
+            kind = reader.IsDBNull(6) ? null : reader.GetString(6);
+            advisor = reader.IsDBNull(7) ? null : reader.GetString(7);
+        }
+
+        string[] cards = [];
+        JsonElement? chart = null;
+        await using (var extCmd = db.CreateCommand($"SELECT e.cards, e.chart::text FROM ({AuthSession.Query}) s CROSS JOIN LATERAL app.reading_extras(s.account_id, $2) e"))
+        {
+            extCmd.Parameters.AddWithValue(token);
+            extCmd.Parameters.AddWithValue(id);
+            await using var ext = await extCmd.ExecuteReaderAsync(ct);
+            if (await ext.ReadAsync(ct))
+            {
+                cards = ext.IsDBNull(0) ? [] : ext.GetFieldValue<string[]>(0);
+                if (state == "complete" && !ext.IsDBNull(1))
+                    chart = JsonSerializer.Deserialize<JsonElement>(ext.GetString(1));
+            }
+        }
+
         return Results.Ok(new {
             id,
-            state=reader.GetString(1),
-            result=reader.IsDBNull(2) ? (JsonElement?)null : JsonSerializer.Deserialize<JsonElement>(reader.GetString(2)),
-            readAt=reader.IsDBNull(3) ? (DateTime?)null : reader.GetDateTime(3),
-            liked=reader.IsDBNull(4) ? (bool?)null : reader.GetBoolean(4),
-            readyAt=reader.GetDateTime(5)
+            kind,
+            advisor,
+            state,
+            result=bodyJson is null ? (JsonElement?)null : JsonSerializer.Deserialize<JsonElement>(bodyJson),
+            cards,
+            chart,
+            readAt,
+            liked,
+            readyAt
         });
     }
 
@@ -232,6 +299,61 @@ internal static class ProductApi
         return res is true ? Results.NoContent() : Results.NotFound();
     }
 
+    private static async Task<IResult> Notifications(HttpContext context, NpgsqlDataSource db, CancellationToken ct)
+    {
+        var token = AuthSession.TokenHash(context);
+        if (token is null) return Results.Unauthorized();
+        int unreadCount = 0;
+        await using (var uc = db.CreateCommand($"SELECT app.unread_count(s.account_id) FROM ({AuthSession.Query}) s"))
+        {
+            uc.Parameters.AddWithValue(token);
+            var scalar = await uc.ExecuteScalarAsync(ct);
+            if (scalar is null) return Results.Unauthorized();
+            unreadCount = Convert.ToInt32(scalar);
+        }
+        await using var cmd = db.CreateCommand($"""
+            SELECT n.reading_id,n.kind,n.advisor,n.state,n.title,n.ready_at,n.read_at,n.created_at
+            FROM ({AuthSession.Query}) s CROSS JOIN LATERAL app.notifications_list(s.account_id,20) n
+            """);
+        cmd.Parameters.AddWithValue(token);
+        var items = new List<object>();
+        await using var reader = await cmd.ExecuteReaderAsync(ct);
+        while (await reader.ReadAsync(ct))
+        {
+            items.Add(new {
+                readingId = reader.GetGuid(0),
+                kind = reader.GetString(1),
+                advisor = reader.IsDBNull(2) ? null : reader.GetString(2),
+                state = reader.GetString(3),
+                title = reader.IsDBNull(4) ? null : reader.GetString(4),
+                readyAt = reader.GetDateTime(5),
+                readAt = reader.IsDBNull(6) ? (DateTime?)null : reader.GetDateTime(6),
+                createdAt = reader.GetDateTime(7)
+            });
+        }
+        return Results.Ok(new { unreadCount, items });
+    }
+
+    private static async Task<IResult> GetQuota(HttpContext context, NpgsqlDataSource db, CancellationToken ct)
+    {
+        var token = AuthSession.TokenHash(context);
+        if (token is null) return Results.Unauthorized();
+        await using var cmd = db.CreateCommand($"""
+            SELECT q.kind,q.daily_free_slots,q.used_today,q.remaining_today,q.resets_at
+            FROM ({AuthSession.Query}) s CROSS JOIN LATERAL app.quota_status(s.account_id,'coffee') q
+            """);
+        cmd.Parameters.AddWithValue(token);
+        await using var reader = await cmd.ExecuteReaderAsync(ct);
+        if (!await reader.ReadAsync(ct)) return Results.Unauthorized();
+        return Results.Ok(new {
+            kind = reader.GetString(0),
+            dailyFreeSlots = reader.GetInt32(1),
+            usedToday = reader.GetInt32(2),
+            remainingToday = reader.GetInt32(3),
+            resetsAt = reader.GetDateTime(4)
+        });
+    }
+
     private static async Task<IResult> History(DateTimeOffset? before, Guid? beforeId, int? limit,
         HttpContext context, NpgsqlDataSource db, CancellationToken ct)
     {
@@ -239,8 +361,8 @@ internal static class ProductApi
         if (token is null) return Results.Unauthorized();
         if (limit is < 1 or > 100 || before.HasValue != beforeId.HasValue) return Results.BadRequest();
         await using var cmd = db.CreateCommand($"""
-            SELECT h.id,h.kind,h.created_at,h.read_at,h.liked FROM ({AuthSession.Query}) s LEFT JOIN LATERAL (
-                SELECT r.id,r.kind,r.created_at,r.read_at,r.liked FROM app.reading r JOIN app.result x ON x.reading_id=r.id
+            SELECT h.id,h.kind,h.created_at,h.read_at,h.liked,h.advisor,h.title FROM ({AuthSession.Query}) s LEFT JOIN LATERAL (
+                SELECT r.id,r.kind,r.created_at,r.read_at,r.liked,r.advisor,x.body->>'title' AS title FROM app.reading r JOIN app.result x ON x.reading_id=r.id
                 WHERE r.owner_id=s.account_id AND {Ready} AND (r.created_at,r.id)<($2,$3)
                 ORDER BY r.created_at DESC,r.id DESC LIMIT $4
             ) h ON true ORDER BY h.created_at DESC,h.id DESC
@@ -254,7 +376,8 @@ internal static class ProductApi
         var rows = new List<object>();
         do {
             if (!reader.IsDBNull(0)) rows.Add(new { id=reader.GetGuid(0), kind=reader.GetString(1), createdAt=reader.GetDateTime(2),
-                readAt=reader.IsDBNull(3) ? (DateTime?)null : reader.GetDateTime(3), liked=reader.IsDBNull(4) ? (bool?)null : reader.GetBoolean(4) });
+                readAt=reader.IsDBNull(3) ? (DateTime?)null : reader.GetDateTime(3), liked=reader.IsDBNull(4) ? (bool?)null : reader.GetBoolean(4),
+                advisor=reader.IsDBNull(5) ? null : reader.GetString(5), title=reader.IsDBNull(6) ? null : reader.GetString(6) });
         } while (await reader.ReadAsync(ct));
         return Results.Ok(rows);
     }

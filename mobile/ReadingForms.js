@@ -1,19 +1,38 @@
-import React, {useMemo, useState} from 'react';
-import {NativeModules, Switch, Text, TextInput, View} from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import React, {useEffect, useMemo, useState} from 'react';
+import {Image, Linking, NativeModules, Switch, Text, TextInput, View} from 'react-native';
 import {apiMultipartRequest, apiRequest, newUuid} from './api';
-import {Action} from './Daily';
+import {Action, formatCardTitle} from './Daily';
 import {palette, ui} from './theme';
+
+const DREAM_DRAFT_KEY = 'faleyna.dream.draft.v1';
 
 const ZODIAC_TR = ['Koç', 'Boğa', 'İkizler', 'Yengeç', 'Aslan', 'Başak', 'Terazi', 'Akrep', 'Yay', 'Oğlak', 'Kova', 'Balık'];
 const PLANET_TR = {Sun: 'Güneş', Moon: 'Ay', Mercury: 'Merkür', Venus: 'Venüs', Mars: 'Mars', Jupiter: 'Jüpiter', Saturn: 'Satürn', Uranus: 'Uranüs', Neptune: 'Neptün', Pluto: 'Plüton'};
 
+const CITY_PRESETS = [
+  {name: 'İstanbul', lat: '41.01', lon: '28.97', zone: 'Europe/Istanbul'},
+  {name: 'Ankara', lat: '39.93', lon: '32.86', zone: 'Europe/Istanbul'},
+  {name: 'İzmir', lat: '38.42', lon: '27.14', zone: 'Europe/Istanbul'},
+  {name: 'Antalya', lat: '36.89', lon: '30.70', zone: 'Europe/Istanbul'},
+  {name: 'Berlin', lat: '52.52', lon: '13.40', zone: 'Europe/Berlin'},
+  {name: 'Londra', lat: '51.51', lon: '-0.13', zone: 'Europe/London'},
+];
+
+const FALLBACK_CARDS = [
+  '0-the_fool-aptal', '1-buyucu', '2-bas_rahibe', '3-imparatorice', '4-imparator',
+  '5-basrahip', '6-asiklar', '7-savas_arabasi', '8-guc', '9-ermis',
+  '10-kader_carki', '11-adalet', '12-asilan_adam', '13-olum', '14-denge',
+  '15-seytan', '16-kule', '17-yildiz', '18-ay', '19-gunes', '20-yargi', '21-dunya',
+].map(code => ({code, title: formatCardTitle(code)}));
+
 function formatSignPos(lon) {
-  const idx = Math.floor(((lon % 360) + 360) % 360 / 30);
+  const idx = Math.floor((((lon % 360) + 360) % 360) / 30);
   const deg = (lon % 30).toFixed(1);
   return `${ZODIAC_TR[idx]} ${deg}°`;
 }
 
-function ChartWheel({chart, title}) {
+export function ChartWheel({chart, title}) {
   if (!chart?.planets) return null;
   const size = 210;
   const center = size / 2;
@@ -46,7 +65,7 @@ function ChartWheel({chart, title}) {
             alignItems: 'center',
             justifyContent: 'center',
           }}>
-          <Text style={{fontSize: 11, color: palette.muted}}>
+          <Text style={{fontSize: 11, color: palette.muted, textAlign: 'center'}}>
             {chart.ascendant != null ? `ASC ${formatSignPos(chart.ascendant)}` : 'Saat bilinmiyor'}
           </Text>
         </View>
@@ -74,21 +93,23 @@ function ChartWheel({chart, title}) {
       <Text style={ui.muted}>
         {chart.planets.map(p => `${PLANET_TR[p.body] || p.body}: ${formatSignPos(p.longitude)}`).join(' · ')}
       </Text>
-      {chart.wholeSignHouses && (
-        <Text style={ui.muted}>1. Ev: {formatSignPos(chart.wholeSignHouses[0])}</Text>
-      )}
+      {chart.wholeSignHouses && <Text style={ui.muted}>1. Ev: {formatSignPos(chart.wholeSignHouses[0])}</Text>}
     </View>
   );
 }
 
-const SAMPLE_CARDS = [
-  '0-the_fool-aptal', '1-buyucu', '2-bas_rahibe', '3-imparatorice', '4-imparator',
-  '5-basrahip', '6-asiklar', '7-savas_arabasi', '8-guc', '9-ermis',
-  '10-kader_carki', '11-adalet', '17-yildiz', '18-ay', '19-gunes', '21-dunya',
-];
+function validDateStr(s) {
+  return /^\d{4}-\d{2}-\d{2}$/.test(s.trim());
+}
 
-export default function ReadingComposer({offer, session, onSessionChange, onBooked, onCancel}) {
+function validTimeStr(s) {
+  return /^\d{2}:\d{2}$/.test(s.trim());
+}
+
+export default function ReadingComposer({offer, quota, session, onSessionChange, onBooked, onOpenWallet, onOpenAuth, onCancel}) {
   const [note, setNote] = useState('');
+  const [deckCards, setDeckCards] = useState(FALLBACK_CARDS);
+  const [cardQuery, setCardQuery] = useState('');
   const [cards, setCards] = useState([]);
   const [photos, setPhotos] = useState([null, null, null]);
   const [birthDate, setBirthDate] = useState('1995-06-15');
@@ -101,44 +122,84 @@ export default function ReadingComposer({offer, session, onSessionChange, onBook
   const [startDate, setStartDate] = useState('2026-12-01');
   const [endDate, setEndDate] = useState('2026-12-15');
   const [partnerDate, setPartnerDate] = useState('1996-08-20');
+  const [partnerTime, setPartnerTime] = useState('12:00');
+  const [unknownPartnerTime, setUnknownPartnerTime] = useState(true);
   const [partnerConsent, setPartnerConsent] = useState(false);
   const [quote, setQuote] = useState(null);
+  const [walletAvailable, setWalletAvailable] = useState(null);
   const [requestKey, setRequestKey] = useState(() => newUuid());
   const [chartPreview, setChartPreview] = useState(null);
+  const [permissionDenied, setPermissionDenied] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+
+  useEffect(() => {
+    if (offer.kind === 'tarot') {
+      apiRequest('/catalog/decks/legacy-tarot/cards')
+        .then(rows => {
+          if (Array.isArray(rows) && rows.length > 0) setDeckCards(rows);
+        })
+        .catch(() => {});
+    }
+    if (offer.kind === 'dream') {
+      AsyncStorage.getItem(DREAM_DRAFT_KEY)
+        .then(saved => {
+          if (saved) setNote(saved);
+        })
+        .catch(() => {});
+    }
+  }, [offer.kind]);
+
+  useEffect(() => {
+    if (offer.kind === 'dream') {
+      AsyncStorage.setItem(DREAM_DRAFT_KEY, note).catch(() => {});
+    }
+  }, [offer.kind, note]);
+
+  const isAstro = offer.kind === 'natal' || offer.kind === 'solar' || offer.kind === 'transit' || offer.kind === 'compatibility';
 
   const canConfirmInput = useMemo(() => {
     if (offer.kind === 'coffee') return photos.every(Boolean);
     if (offer.kind === 'dream') return note.trim().length > 0;
     if (offer.kind === 'tarot') return cards.length === 3;
-    if (offer.kind === 'compatibility') return partnerConsent;
-    if (offer.kind === 'transit') return startDate <= endDate;
+    if (isAstro) {
+      if (!validDateStr(birthDate) || (!unknownTime && !validTimeStr(birthTime))) return false;
+      if (offer.kind === 'transit') return validDateStr(startDate) && validDateStr(endDate) && startDate <= endDate;
+      if (offer.kind === 'compatibility') {
+        return partnerConsent && validDateStr(partnerDate) && (unknownPartnerTime || validTimeStr(partnerTime));
+      }
+      return true;
+    }
     return true;
-  }, [offer.kind, note, cards.length, photos, partnerConsent, startDate, endDate]);
+  }, [offer.kind, isAstro, note, cards.length, photos, birthDate, birthTime, unknownTime, partnerDate, partnerTime, unknownPartnerTime, partnerConsent, startDate, endDate]);
 
-  async function pickPhoto(slotIndex) {
+  async function selectMedia(slotIndex, useCamera) {
     setError('');
+    setPermissionDenied(false);
     const media = NativeModules.FaleynaMedia;
-    if (!media?.pickJpeg) {
-      setError('Bu cihazda fotoğraf seçici modülü hazır değil.');
+    const fn = useCamera ? media?.captureJpeg : media?.pickJpeg;
+    if (!fn) {
+      setError('Bu cihazda medya modülü hazır değil.');
       return;
     }
     try {
-      const picked = await media.pickJpeg();
+      const picked = await fn();
       const next = [...photos];
       next[slotIndex] = picked;
       setPhotos(next);
     } catch (e) {
-      if (e?.code !== 'PICK_CANCELLED') {
-        setError(e?.message || 'Fotoğraf seçilemedi.');
+      if (e?.code === 'PERMISSION_DENIED') {
+        setPermissionDenied(true);
+        setError('Kamera veya galeri izni reddedildi. Ayarlardan izin verebilir veya diğer seçeneği kullanabilirsin.');
+      } else if (e?.code !== 'PICK_CANCELLED') {
+        setError(e?.message || 'Fotoğraf alınamadı.');
       }
     }
   }
 
   function chartPayload(dateStr = birthDate, timeStr = unknownTime ? null : `${birthTime}:00`) {
     return {
-      date: dateStr,
+      date: dateStr.trim(),
       time: timeStr,
       latitude: Number(lat) || 41.01,
       longitude: Number(lon) || 28.97,
@@ -151,8 +212,12 @@ export default function ReadingComposer({offer, session, onSessionChange, onBook
     setCards([...cards, code]);
   }
 
+  function removeCardAt(index) {
+    setCards(cards.filter((_, i) => i !== index));
+  }
+
   function pickRandomCards() {
-    const pool = [...SAMPLE_CARDS];
+    const pool = deckCards.map(c => c.code);
     const picked = [];
     while (picked.length < 3 && pool.length) {
       const idx = Math.floor(Math.random() * pool.length);
@@ -177,12 +242,16 @@ export default function ReadingComposer({offer, session, onSessionChange, onBook
         });
         setChartPreview({kind: 'solar', returnUtc: res.returnUtc, chart: res.chart});
       } else if (offer.kind === 'transit') {
-        const res = await apiRequest('/astrology/transit', {method: 'POST', body: {birth: chartPayload(), startDate, endDate}, session, onSessionChange});
+        const res = await apiRequest('/astrology/transit', {method: 'POST', body: {birth: chartPayload(), startDate: startDate.trim(), endDate: endDate.trim()}, session, onSessionChange});
         setChartPreview({kind: 'transit', chart: res.natal, samples: res.samples});
       } else if (offer.kind === 'compatibility') {
         const res = await apiRequest('/astrology/compatibility', {
           method: 'POST',
-          body: {first: chartPayload(), second: chartPayload(partnerDate, null), secondPersonConsent: partnerConsent},
+          body: {
+            first: chartPayload(),
+            second: chartPayload(partnerDate, unknownPartnerTime ? null : `${partnerTime}:00`),
+            secondPersonConsent: partnerConsent,
+          },
           session,
           onSessionChange,
         });
@@ -203,14 +272,13 @@ export default function ReadingComposer({offer, session, onSessionChange, onBook
     setBusy(true);
     setError('');
     try {
-      const q = await apiRequest('/quotes', {
-        method: 'POST',
-        body: {kind: offer.kind, advisor: offer.advisor},
-        session,
-        onSessionChange,
-      });
+      const [q, w] = await Promise.all([
+        apiRequest('/quotes', {method: 'POST', body: {kind: offer.kind, advisor: offer.advisor}, session, onSessionChange}),
+        apiRequest('/wallet', {session, onSessionChange}).catch(() => null),
+      ]);
       setRequestKey(newUuid());
       setQuote(q);
+      if (w) setWalletAvailable(w.available);
     } catch (e) {
       setError(e.message);
     } finally {
@@ -260,11 +328,11 @@ export default function ReadingComposer({offer, session, onSessionChange, onBook
           zone: zone.trim() || 'Europe/Istanbul',
         };
       } else if (offer.kind === 'transit') {
-        body.transit = {birth: chartPayload(), startDate, endDate};
+        body.transit = {birth: chartPayload(), startDate: startDate.trim(), endDate: endDate.trim()};
       } else if (offer.kind === 'compatibility') {
         body.compatibility = {
           first: chartPayload(),
-          second: chartPayload(partnerDate, null),
+          second: chartPayload(partnerDate, unknownPartnerTime ? null : `${partnerTime}:00`),
           secondPersonConsent: partnerConsent,
         };
       }
@@ -274,13 +342,16 @@ export default function ReadingComposer({offer, session, onSessionChange, onBook
         session,
         onSessionChange,
       });
+      if (offer.kind === 'dream') {
+        await AsyncStorage.removeItem(DREAM_DRAFT_KEY).catch(() => {});
+      }
       onBooked(res.readingId);
     } catch (e) {
-      if (e.code === 'insufficient_funds') {
-        setError('Kullanılabilir Ametist bakiyen yetersiz.');
-      } else if (e.code === 'price_changed' || e.code === 'quote_expired') {
+      if (e.code === 'insufficient_balance' || e.code === 'insufficient_funds') {
+        setError('Kullanılabilir Ametist bakiyen yetersiz. Cüzdan ekranından bakiye veya reklam ödülü alabilirsin.');
+      } else if (e.code === 'price_changed' || e.code === 'quote_expired' || e.code === 'quota_changed') {
         setQuote(null);
-        setError('Teklif tutarı güncellendi veya süresi doldu. Lütfen güncel teklifi tekrar al.');
+        setError('Teklif tutarı veya hak durumu değişti. Güncel teklifi yeniden al.');
       } else {
         setError(e.code || e.message);
       }
@@ -289,10 +360,25 @@ export default function ReadingComposer({offer, session, onSessionChange, onBook
     }
   }
 
+  const filteredDeck = cardQuery.trim()
+    ? deckCards.filter(
+        c =>
+          c.title.toLowerCase().includes(cardQuery.trim().toLowerCase()) ||
+          c.code.toLowerCase().includes(cardQuery.trim().toLowerCase()),
+      )
+    : deckCards;
+
   return (
     <View style={ui.card}>
-      <Text accessibilityRole="header" style={ui.heading}>{offer.title} · {offer.displayName}</Text>
+      <Text accessibilityRole="header" style={ui.heading}>
+        {offer.title} · {offer.displayName}
+      </Text>
       <Text style={ui.muted}>Sonuç en erken 5 dakika sonra açılır.</Text>
+      {offer.kind === 'coffee' && quota && (
+        <Text style={ui.success}>
+          Günlük ücretsiz kahve hakkın: {quota.remainingToday} / {quota.dailyFreeSlots}
+        </Text>
+      )}
 
       {(offer.kind === 'dream' || offer.kind === 'tarot') && (
         <TextInput
@@ -307,29 +393,59 @@ export default function ReadingComposer({offer, session, onSessionChange, onBook
 
       {offer.kind === 'tarot' && (
         <View style={{gap: 8}}>
-          <Text style={ui.body}>Seçilen kartlar ({cards.length}/3): {cards.join(' · ') || 'Henüz seçilmedi'}</Text>
+          <Text style={ui.body}>Seçilen kart sırası ({cards.length}/3):</Text>
+          {[0, 1, 2].map(slot => (
+            <View key={slot} style={ui.softCard}>
+              <Text style={ui.body}>
+                {slot + 1}. Pozisyon: {cards[slot] ? formatCardTitle(cards[slot]) : 'Seçilmedi'}
+              </Text>
+              {cards[slot] && <Action title={`${slot + 1}. kartı kaldır`} onPress={() => removeCardAt(slot)} />}
+            </View>
+          ))}
           <View style={ui.row}>
             <Action title="Rastgele 3 kart seç" onPress={pickRandomCards} />
-            <Action title="Son seçimi geri al" onPress={() => setCards(cards.slice(0, -1))} />
+            {cards.length > 0 && <Action title="Son seçimi geri al" onPress={() => setCards(cards.slice(0, -1))} />}
           </View>
+          <TextInput
+            accessibilityLabel="Kart ara"
+            placeholder="78 karttan ara (ör. Güneş, Kupa, Aptal)"
+            value={cardQuery}
+            onChangeText={setCardQuery}
+            style={ui.input}
+          />
           <View style={ui.row}>
-            {SAMPLE_CARDS.slice(0, 6).map(c => (
-              <Action key={c} title={c} onPress={() => addCard(c)} />
+            {filteredDeck.slice(0, 12).map(c => (
+              <Action key={c.code} title={c.title} disabled={cards.includes(c.code) || cards.length >= 3} onPress={() => addCard(c.code)} />
             ))}
           </View>
+          <Text style={ui.muted}>Deste boyutu: {deckCards.length} kart</Text>
         </View>
       )}
 
       {offer.kind === 'coffee' && (
         <View style={{gap: 8}}>
-          <Text style={ui.muted}>Fincanın içi, karşı açı ve tabak fotoğrafları olmadan devam açılamaz.</Text>
+          <View style={ui.softCard}>
+            <Text style={ui.body}>Çekim kılavuzu</Text>
+            <Text style={ui.muted}>1. Fincan içini iyi ışıkta, parlamadan yukarıdan çek.</Text>
+            <Text style={ui.muted}>2. Fincanın diğer yüzünü eğimli açıyla ekle.</Text>
+            <Text style={ui.muted}>3. Tabağı düz açıyla seç; 3 fotoğraf dolmadan devam açılmaz.</Text>
+          </View>
           {['Fincanın içi', 'Fincanın diğer yüzü', 'Tabak'].map((label, idx) => (
-            <View key={label} style={{gap: 4}}>
-              <Text style={ui.body}>
-                {idx + 1}. {label}: {photos[idx] ? `${photos[idx].fileName} (${Math.round((photos[idx].size || 0) / 1024)} KB)` : 'Seçilmedi'}
-              </Text>
+            <View key={label} style={ui.softCard}>
               <View style={ui.row}>
-                <Action title={photos[idx] ? `${label} · Değiştir` : `${label} · Fotoğraf seç`} onPress={() => pickPhoto(idx)} />
+                {photos[idx]?.uri && <Image source={{uri: photos[idx].uri}} style={ui.thumb} accessibilityLabel={`${label} önizleme`} />}
+                <View style={{flex: 1}}>
+                  <Text style={ui.body}>
+                    {idx + 1}. {label}
+                  </Text>
+                  <Text style={ui.muted}>
+                    {photos[idx] ? `${photos[idx].fileName} (${Math.round((photos[idx].size || 0) / 1024)} KB)` : 'Seçilmedi'}
+                  </Text>
+                </View>
+              </View>
+              <View style={ui.row}>
+                <Action title="Kamera" onPress={() => selectMedia(idx, true)} />
+                <Action title="Galeri" onPress={() => selectMedia(idx, false)} />
                 {photos[idx] && (
                   <Action
                     title="Kaldır"
@@ -343,6 +459,7 @@ export default function ReadingComposer({offer, session, onSessionChange, onBook
               </View>
             </View>
           ))}
+          {permissionDenied && <Action title="Uygulama izin ayarlarını aç" onPress={() => Linking.openSettings().catch(() => {})} />}
           <TextInput
             accessibilityLabel="Kahve notun"
             placeholder="Niyetin veya kısa not (isteğe bağlı)"
@@ -353,8 +470,22 @@ export default function ReadingComposer({offer, session, onSessionChange, onBook
         </View>
       )}
 
-      {(offer.kind === 'natal' || offer.kind === 'solar' || offer.kind === 'transit' || offer.kind === 'compatibility') && (
+      {isAstro && (
         <View style={{gap: 8}}>
+          <Text style={ui.muted}>Hızlı konum seçimi:</Text>
+          <View style={ui.row}>
+            {CITY_PRESETS.map(city => (
+              <Action
+                key={city.name}
+                title={city.name}
+                onPress={() => {
+                  setLat(city.lat);
+                  setLon(city.lon);
+                  setZone(city.zone);
+                }}
+              />
+            ))}
+          </View>
           <TextInput accessibilityLabel="Doğum tarihi" placeholder="YYYY-AA-GG" value={birthDate} onChangeText={setBirthDate} style={ui.input} />
           <View style={ui.row}>
             <Switch accessibilityLabel="Saati bilmiyorum" value={unknownTime} onValueChange={setUnknownTime} />
@@ -369,7 +500,7 @@ export default function ReadingComposer({offer, session, onSessionChange, onBook
             <TextInput accessibilityLabel="Boylam" placeholder="Boylam" value={lon} onChangeText={setLon} style={[ui.input, {flex: 1}]} />
           </View>
           {offer.kind === 'solar' && (
-            <TextInput accessibilityLabel="Dönüş yılı" placeholder="2026" value={solarYear} onChangeText={setSolarYear} style={ui.input} />
+            <TextInput accessibilityLabel="Dönüş yılı" placeholder="2026" keyboardType="number-pad" value={solarYear} onChangeText={setSolarYear} style={ui.input} />
           )}
           {offer.kind === 'transit' && (
             <View style={ui.row}>
@@ -381,6 +512,13 @@ export default function ReadingComposer({offer, session, onSessionChange, onBook
             <>
               <TextInput accessibilityLabel="İkinci doğum tarihi" placeholder="YYYY-AA-GG" value={partnerDate} onChangeText={setPartnerDate} style={ui.input} />
               <View style={ui.row}>
+                <Switch accessibilityLabel="İkinci kişinin saatini bilmiyorum" value={unknownPartnerTime} onValueChange={setUnknownPartnerTime} />
+                <Text style={ui.body}>İkinci kişinin saati bilinmiyor</Text>
+              </View>
+              {!unknownPartnerTime && (
+                <TextInput accessibilityLabel="İkinci doğum saati" placeholder="SS:DD" value={partnerTime} onChangeText={setPartnerTime} style={ui.input} />
+              )}
+              <View style={ui.row}>
                 <Switch accessibilityLabel="İkinci kişinin izni" value={partnerConsent} onValueChange={setPartnerConsent} />
                 <Text style={ui.body}>İkinci kişinin verisini kullanma iznim var</Text>
               </View>
@@ -390,20 +528,30 @@ export default function ReadingComposer({offer, session, onSessionChange, onBook
           {chartPreview?.chart && <ChartWheel chart={chartPreview.chart} title="Hesaplanan harita" />}
           {chartPreview?.returnUtc && <Text style={ui.muted}>Solar Return anı (UTC): {chartPreview.returnUtc}</Text>}
           {chartPreview?.samples?.length > 0 && (
-            <Text style={ui.muted}>İlk örnek gün açıları: {chartPreview.samples[0].aspects?.length || 0} açı</Text>
+            <Text style={ui.muted}>Örnek geçiş günü sayısı: {chartPreview.samples.length}</Text>
           )}
-          {chartPreview?.aspects && (
-            <Text style={ui.muted}>Bulunan sinastri açısı: {chartPreview.aspects.length}</Text>
-          )}
+          {chartPreview?.aspects && <Text style={ui.muted}>Bulunan sinastri açısı: {chartPreview.aspects.length}</Text>}
         </View>
       )}
 
       {!quote ? (
-        <Action title={busy ? 'Teklif alınıyor...' : 'Teklif al'} onPress={canConfirmInput && !busy ? requestQuote : () => setError('Gerekli alanları tamamla.')} />
+        <View style={{gap: 6}}>
+          <Action
+            variant="primary"
+            disabled={busy}
+            title={busy ? 'Teklif alınıyor...' : 'Teklif al'}
+            onPress={canConfirmInput && !busy ? requestQuote : () => setError('Lütfen gerekli alanları eksiksiz ve geçerli biçimde tamamla.')}
+          />
+          {!session && onOpenAuth && <Action title="Giriş yapmak için Hesap ekranını aç" onPress={onOpenAuth} />}
+        </View>
       ) : (
-        <View style={{gap: 8}}>
-          <Text style={ui.body}>Teklif tutarı: {quote.amount} Ametist</Text>
-          <Action title={busy ? 'Gönderiliyor...' : 'Onayla ve gönder'} onPress={confirmBooking} />
+        <View style={ui.softCard}>
+          <Text style={ui.body}>
+            Teklif tutarı: {quote.amount} Ametist {walletAvailable !== null ? `(Kullanılabilir bakiye: ${walletAvailable} Ametist)` : ''}
+          </Text>
+          <Text style={ui.muted}>Son onay zamanı: {quote.expiresAt.replace('T', ' ').slice(0, 19)} UTC</Text>
+          <Action variant="primary" disabled={busy} title={busy ? 'Gönderiliyor...' : 'Onayla ve gönder'} onPress={confirmBooking} />
+          {onOpenWallet && <Action title="Cüzdana git" onPress={onOpenWallet} />}
           <Action title="Vazgeç" onPress={() => setQuote(null)} />
         </View>
       )}

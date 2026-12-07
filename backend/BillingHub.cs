@@ -1,3 +1,4 @@
+using System.Net.Http.Json;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json.Serialization;
@@ -184,7 +185,12 @@ internal sealed class ReadingsHub(NpgsqlDataSource db) : Hub
     public static string GroupName(Guid ownerId) => $"owner:{ownerId:D}";
 }
 
-internal sealed class OutboxDispatcher(NpgsqlDataSource db, IHubContext<ReadingsHub> hub, ILogger<OutboxDispatcher> log) : BackgroundService
+internal sealed class OutboxDispatcher(
+    NpgsqlDataSource db,
+    IHubContext<ReadingsHub> hub,
+    IConfiguration config,
+    IHttpClientFactory httpFactory,
+    ILogger<OutboxDispatcher> log) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -211,15 +217,63 @@ internal sealed class OutboxDispatcher(NpgsqlDataSource db, IHubContext<Readings
 
     private async Task DispatchBatch(CancellationToken ct)
     {
-        await using var cmd = db.CreateCommand("SELECT owner_id,reading_id,event FROM app.claim_due_outbox(25)");
-        await using var reader = await cmd.ExecuteReaderAsync(ct);
-        while (await reader.ReadAsync(ct))
+        var events = new List<(Guid OwnerId, Guid ReadingId, string Event)>();
+        await using (var cmd = db.CreateCommand("SELECT owner_id,reading_id,event FROM app.claim_due_outbox(25)"))
+        await using (var reader = await cmd.ExecuteReaderAsync(ct))
         {
-            if (reader.IsDBNull(0)) continue;
-            var ownerId = reader.GetGuid(0);
-            var readingId = reader.GetGuid(1);
-            var ev = reader.GetString(2);
-            await hub.Clients.Group(ReadingsHub.GroupName(ownerId)).SendAsync("reading_ready", new { readingId, eventType = ev }, ct);
+            while (await reader.ReadAsync(ct))
+            {
+                if (reader.IsDBNull(0)) continue;
+                events.Add((reader.GetGuid(0), reader.GetGuid(1), reader.GetString(2)));
+            }
+        }
+
+        foreach (var item in events)
+        {
+            await hub.Clients.Group(ReadingsHub.GroupName(item.OwnerId)).SendAsync("reading_ready", new { readingId = item.ReadingId, eventType = item.Event }, ct);
+            await TryDispatchPushAsync(item.OwnerId, item.ReadingId, item.Event, ct);
+        }
+    }
+
+    private async Task TryDispatchPushAsync(Guid ownerId, Guid readingId, string eventType, CancellationToken ct)
+    {
+        var webhookUrl = config["Push:WebhookUrl"];
+        if (string.IsNullOrWhiteSpace(webhookUrl)) return;
+
+        var tokens = new List<(string Platform, string Token)>();
+        await using (var cmd = db.CreateCommand("SELECT platform, push_token FROM app.account_push_tokens($1)"))
+        {
+            cmd.Parameters.AddWithValue(ownerId);
+            await using var reader = await cmd.ExecuteReaderAsync(ct);
+            while (await reader.ReadAsync(ct))
+                tokens.Add((reader.GetString(0), reader.GetString(1)));
+        }
+        if (tokens.Count == 0) return;
+
+        var pushSecret = config["Push:WebhookSecret"];
+        using var client = httpFactory.CreateClient();
+        client.Timeout = TimeSpan.FromSeconds(5);
+        foreach (var device in tokens)
+        {
+            try
+            {
+                using var req = new HttpRequestMessage(HttpMethod.Post, webhookUrl);
+                if (!string.IsNullOrWhiteSpace(pushSecret))
+                    req.Headers.TryAddWithoutValidation("Authorization", $"Bearer {pushSecret.Trim()}");
+                req.Content = JsonContent.Create(new
+                {
+                    platform = device.Platform,
+                    pushToken = device.Token,
+                    readingId,
+                    eventType,
+                    deepLink = $"faleyna://reading/{readingId}"
+                });
+                using var _ = await client.SendAsync(req, ct);
+            }
+            catch
+            {
+                log.LogWarning("Anlık bildirim iletimi geçici hata aldı.");
+            }
         }
     }
 }

@@ -1,71 +1,240 @@
-import React, {useEffect,useRef,useState} from 'react';
-import {Modal,Pressable,SafeAreaView,ScrollView,Text,View} from 'react-native';
-import {loadSession} from './api';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import React, {useEffect, useRef, useState} from 'react';
+import {BackHandler, Linking, Modal, NativeModules, Pressable, SafeAreaView, ScrollView, Text, View} from 'react-native';
+import {apiRequest, loadSession, subscribeReadingUpdates} from './api';
 import AuthScreen from './AuthScreen';
 import Catalog from './Catalog';
-import {Action,Daily,DailyCard,signs} from './Daily';
-import {beforeDailyOpen,preloadDailyAd} from './dailyAd';
+import {Action, Daily, DailyCard, signs} from './Daily';
+import {beforeDailyOpen, preloadDailyAd} from './dailyAd';
 import {apiBase} from './environment';
 import HistoryWallet from './HistoryWallet';
 import {ui} from './theme';
 
-export default function App(){
-  const [page,setPage]=useState(null);
-  const [tab,setTab]=useState('home');
-  const [session,setSession]=useState(null);
-  const [activeReadingId,setActiveReadingId]=useState(null);
-  const opening=useRef(false);
-  useEffect(()=>{
+const ONBOARDING_KEY = 'faleyna.onboarded.v1';
+
+function parseReadingDeepLink(url) {
+  if (!url) return null;
+  const match = /^faleyna:\/\/reading\/([0-9a-f-]+)/i.exec(url);
+  return match ? match[1] : null;
+}
+
+export default function App() {
+  const [page, setPage] = useState(null);
+  const [tab, setTab] = useState('home');
+  const [session, setSession] = useState(null);
+  const [activeReadingId, setActiveReadingId] = useState(null);
+  const [unreadCount, setUnreadCount] = useState(0);
+  const [showIntro, setShowIntro] = useState(false);
+  const opening = useRef(false);
+
+  useEffect(() => {
     preloadDailyAd();
     loadSession().then(setSession);
-  },[]);
-  async function openDaily(kind){
-    if(opening.current)return;
-    opening.current=true;
-    try {await beforeDailyOpen(kind); setPage(kind);} finally {opening.current=false;}
+    AsyncStorage.getItem(ONBOARDING_KEY)
+      .then(v => {
+        if (!v) setShowIntro(true);
+      })
+      .catch(() => {});
+
+    Linking.getInitialURL()
+      .then(url => {
+        const rid = parseReadingDeepLink(url);
+        if (rid) {
+          setActiveReadingId(rid);
+          setTab('history');
+        }
+      })
+      .catch(() => {});
+
+    const sub = Linking.addEventListener('url', event => {
+      const rid = parseReadingDeepLink(event?.url);
+      if (rid) {
+        setActiveReadingId(rid);
+        setPage(null);
+        setTab('history');
+      }
+    });
+    return () => sub.remove();
+  }, []);
+
+  useEffect(() => {
+    if (!session?.accessToken) {
+      setUnreadCount(0);
+      return;
+    }
+    apiRequest('/notifications', {session, onSessionChange: setSession})
+      .then(res => {
+        if (res && typeof res.unreadCount === 'number') setUnreadCount(res.unreadCount);
+      })
+      .catch(() => {});
+
+    return subscribeReadingUpdates(session, payload => {
+      setUnreadCount(n => n + 1);
+      if (payload?.readingId) {
+        NativeModules.FaleynaDevice?.notifyReadingReady?.(
+          payload.readingId,
+          'Faleyna',
+          'Yorumun hazır! Açmak için dokun.',
+        );
+      }
+    });
+  }, [session?.accessToken]);
+
+  useEffect(() => {
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (page !== null) {
+        back();
+        return true;
+      }
+      if (tab !== 'home') {
+        setTab('home');
+        return true;
+      }
+      return false;
+    });
+    return () => sub.remove();
+  }, [page, tab]);
+
+  async function openDaily(kind) {
+    if (opening.current) return;
+    opening.current = true;
+    try {
+      await beforeDailyOpen(kind);
+      setPage(kind);
+    } finally {
+      opening.current = false;
+    }
   }
-  function back(){
-    setPage(current=>signs.some(sign=>sign.id===current)?'signs':null);
+
+  function back() {
+    setPage(current => (signs.some(sign => sign.id === current) ? 'signs' : null));
   }
-  return <SafeAreaView style={ui.safe}><ScrollView contentContainerStyle={ui.page}>
-    <Text style={ui.brand}>Faleyna</Text>
-    {tab==='home' && <>
-      <Text accessibilityRole="header" style={ui.title}>Bugün</Text>
-      <View style={ui.card}>
-        <Action title="Günün niyeti" onPress={()=>openDaily('intention')}/>
-        <Action title="Günlük burç" onPress={()=>setPage('signs')}/>
-        <Action title="Yorum seç" onPress={()=>setPage('catalog')}/>
-        <Action title="Günün kartı" onPress={()=>setPage('daily-card')}/>
-        <Action title="Geçmiş ve cüzdan" onPress={()=>setPage('history')}/>
-        <Action title="Hesap ve destek" onPress={()=>setPage('auth')}/>
+
+  function dismissIntro() {
+    setShowIntro(false);
+    AsyncStorage.setItem(ONBOARDING_KEY, '1').catch(() => {});
+  }
+
+  return (
+    <SafeAreaView style={ui.safe}>
+      <ScrollView contentContainerStyle={ui.page}>
+        <View style={ui.brandRow}>
+          <Text style={ui.brand}>Faleyna</Text>
+          {unreadCount > 0 && (
+            <Pressable style={ui.pill} onPress={() => setTab('history')}>
+              <Text style={ui.pillText}>{unreadCount} hazır yorum</Text>
+            </Pressable>
+          )}
+        </View>
+        {tab === 'home' && (
+          <>
+            <Text accessibilityRole="header" style={ui.title}>
+              Bugün
+            </Text>
+            <View style={ui.card}>
+              <Action title="Günün niyeti" onPress={() => openDaily('intention')} />
+              <Action title="Günlük burç" onPress={() => setPage('signs')} />
+              <Action title="Yorum seç" onPress={() => setPage('catalog')} />
+              <Action title="Günün kartı" onPress={() => setPage('daily-card')} />
+              <Action title="Geçmiş ve cüzdan" onPress={() => setPage('history')} />
+              <Action title="Hesap ve destek" onPress={() => setPage('auth')} />
+            </View>
+            {showIntro && (
+              <View style={ui.card}>
+                <Text accessibilityRole="header" style={ui.heading}>
+                  Faleyna’ya hoş geldin
+                </Text>
+                <Text style={ui.body}>
+                  Kahve, tarot, doğum haritası, Solar Return, transit, yazılı rüya ve aşk uyumu deneyimlerini ücretsiz günlük içeriklerle birlikte kullanabilirsin.
+                </Text>
+                <Action title="Anladım (18+)" onPress={dismissIntro} />
+              </View>
+            )}
+            <Text style={ui.muted}>Yorumlar eğlence amaçlı olarak otomatik üretilir. İlk sürüm 18+ içindir.</Text>
+          </>
+        )}
+        {tab === 'catalog' && (
+          <Catalog
+            baseUrl={apiBase}
+            session={session}
+            onSessionChange={setSession}
+            onBooked={id => {
+              setActiveReadingId(id);
+              setTab('history');
+            }}
+            onOpenWallet={() => setTab('history')}
+            onOpenAuth={() => setTab('auth')}
+          />
+        )}
+        {tab === 'history' && (
+          <HistoryWallet
+            session={session}
+            onSessionChange={setSession}
+            initialReadingId={activeReadingId}
+            onUnreadChange={setUnreadCount}
+          />
+        )}
+        {tab === 'auth' && <AuthScreen session={session} onSessionChange={setSession} />}
+      </ScrollView>
+      <View style={ui.tabBar}>
+        {[
+          ['home', 'Bugün'],
+          ['catalog', 'Katalog'],
+          ['history', unreadCount > 0 ? `Geçmiş (${unreadCount})` : 'Geçmiş'],
+          ['auth', 'Hesap'],
+        ].map(([key, label]) => (
+          <Pressable
+            key={key}
+            accessibilityRole="tab"
+            accessibilityState={{selected: tab === key}}
+            onPress={() => setTab(key)}
+            style={[ui.tabButton, tab === key && ui.tabActive]}>
+            <Text style={[ui.tabText, tab === key && ui.tabTextActive]}>{label}</Text>
+          </Pressable>
+        ))}
       </View>
-      <Text style={ui.muted}>Yorumlar eğlence amaçlı olarak otomatik üretilir. İlk sürüm 18+ içindir.</Text>
-    </>}
-    {tab==='catalog' && <Catalog baseUrl={apiBase} session={session} onSessionChange={setSession} onBooked={id=>{setActiveReadingId(id);setTab('history');}}/>}
-    {tab==='history' && <HistoryWallet session={session} onSessionChange={setSession} initialReadingId={activeReadingId}/>}
-    {tab==='auth' && <AuthScreen session={session} onSessionChange={setSession}/>}
-  </ScrollView>
-  <View style={ui.tabBar}>
-    {[['home','Bugün'],['catalog','Katalog'],['history','Geçmiş'],['auth','Hesap']].map(([key,label])=>(
-      <Pressable key={key} accessibilityRole="tab" accessibilityState={{selected:tab===key}}
-        onPress={()=>setTab(key)} style={[ui.tabButton,tab===key && ui.tabActive]}>
-        <Text style={[ui.tabText,tab===key && ui.tabTextActive]}>{label}</Text>
-      </Pressable>
-    ))}
-  </View>
-  <Modal visible={page!==null} animationType="slide" presentationStyle="pageSheet"
-    onRequestClose={back} onDismiss={()=>{}}>
-    <SafeAreaView style={ui.safe}><ScrollView contentContainerStyle={ui.page}>
-      <Action title="Geri" onPress={back}/>
-      {page==='catalog'?<Catalog baseUrl={apiBase} session={session} onSessionChange={setSession} onBooked={id=>{setActiveReadingId(id);setPage('history');}}/>
-      :page==='signs'?<>
-        <Text accessibilityRole="header" style={ui.title}>Burcunu seç</Text>
-        {signs.map(sign=><Action key={sign.id} title={sign.name} onPress={()=>openDaily(sign.id)}/>)}
-      </>
-      :page==='daily-card'?<DailyCard session={session} onSessionChange={setSession}/>
-      :page==='history'?<HistoryWallet session={session} onSessionChange={setSession} initialReadingId={activeReadingId}/>
-      :page==='auth'?<AuthScreen session={session} onSessionChange={setSession}/>
-      :page?<Daily key={page} kind={page}/>:null}
-    </ScrollView></SafeAreaView>
-  </Modal></SafeAreaView>;
+      <Modal visible={page !== null} animationType="slide" presentationStyle="pageSheet" onRequestClose={back} onDismiss={() => {}}>
+        <SafeAreaView style={ui.safe}>
+          <ScrollView contentContainerStyle={ui.page}>
+            <Action title="Geri" onPress={back} />
+            {page === 'catalog' ? (
+              <Catalog
+                baseUrl={apiBase}
+                session={session}
+                onSessionChange={setSession}
+                onBooked={id => {
+                  setActiveReadingId(id);
+                  setPage('history');
+                }}
+                onOpenWallet={() => setPage('history')}
+                onOpenAuth={() => setPage('auth')}
+              />
+            ) : page === 'signs' ? (
+              <>
+                <Text accessibilityRole="header" style={ui.title}>
+                  Burcunu seç
+                </Text>
+                {signs.map(sign => (
+                  <Action key={sign.id} title={sign.name} onPress={() => openDaily(sign.id)} />
+                ))}
+              </>
+            ) : page === 'daily-card' ? (
+              <DailyCard session={session} onSessionChange={setSession} onOpenAuth={() => setPage('auth')} />
+            ) : page === 'history' ? (
+              <HistoryWallet
+                session={session}
+                onSessionChange={setSession}
+                initialReadingId={activeReadingId}
+                onUnreadChange={setUnreadCount}
+              />
+            ) : page === 'auth' ? (
+              <AuthScreen session={session} onSessionChange={setSession} />
+            ) : page ? (
+              <Daily key={page} kind={page} />
+            ) : null}
+          </ScrollView>
+        </SafeAreaView>
+      </Modal>
+    </SafeAreaView>
+  );
 }

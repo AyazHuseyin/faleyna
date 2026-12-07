@@ -16,7 +16,26 @@ android {
         versionCode 1
         versionName "0.1.0"
     }
-    buildTypes { debug { applicationIdSuffix ".preview" } }
+    signingConfigs {
+        release {
+            def storePath = project.findProperty("FALEYNA_UPLOAD_STORE_FILE") ?: System.getenv("FALEYNA_UPLOAD_STORE_FILE")
+            if (storePath) {
+                storeFile file(storePath)
+                storePassword(project.findProperty("FALEYNA_UPLOAD_STORE_PASSWORD") ?: System.getenv("FALEYNA_UPLOAD_STORE_PASSWORD"))
+                keyAlias(project.findProperty("FALEYNA_UPLOAD_KEY_ALIAS") ?: System.getenv("FALEYNA_UPLOAD_KEY_ALIAS"))
+                keyPassword(project.findProperty("FALEYNA_UPLOAD_KEY_PASSWORD") ?: System.getenv("FALEYNA_UPLOAD_KEY_PASSWORD"))
+            }
+        }
+    }
+    buildTypes {
+        debug { applicationIdSuffix ".preview" }
+        release {
+            minifyEnabled false
+            if (signingConfigs.release.storeFile != null) {
+                signingConfig signingConfigs.release
+            }
+        }
+    }
 }
 
 dependencies {
