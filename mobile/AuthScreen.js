@@ -2,6 +2,7 @@ import React, {useEffect, useState} from 'react';
 import {Linking, NativeModules, Pressable, Switch, Text, TextInput, View} from 'react-native';
 import {apiRequest, saveSession} from './api';
 import {Action} from './Daily';
+import {isAppleSignInSupported, requestAppleIdToken, requestGoogleIdToken} from './socialAuth';
 import {palette, ui} from './theme';
 
 const LEGAL_URLS = [
@@ -29,6 +30,7 @@ export default function AuthScreen({session, onSessionChange}) {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [pendingOAuth, setPendingOAuth] = useState(null);
 
   async function syncDeviceState(activeSession = session) {
     const devMod = NativeModules.FaleynaDevice;
@@ -134,6 +136,55 @@ export default function AuthScreen({session, onSessionChange}) {
     } catch (e) {
       setError(e.message);
     }
+  }
+
+  async function finishOAuth(payload, policies = []) {
+    setBusy(true);
+    setError('');
+    setStatus('');
+    try {
+      const next = await apiRequest('/auth/oauth', {
+        method: 'POST',
+        body: {
+          provider: payload.provider,
+          idToken: payload.idToken,
+          displayName: payload.displayName,
+          policies,
+        },
+      });
+      setPendingOAuth(null);
+      await saveSession(next);
+      onSessionChange(next);
+      setStatus('Giriş yapıldı.');
+    } catch (e) {
+      if (e.code === 'policy_required') {
+        setPendingOAuth(payload);
+        setStatus('İlk kez sosyal giriş yapıyorsun. Devam etmek için 18+ ve politika onaylarını işaretle.');
+      } else {
+        setError(e.message);
+      }
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function startOAuth(provider) {
+    setError('');
+    setStatus('');
+    const result = provider === 'apple' ? await requestAppleIdToken() : await requestGoogleIdToken();
+    if (!result.ok) {
+      if (result.reason === 'not_configured') {
+        setError(
+          provider === 'google'
+            ? 'Google istemci kimliği henüz yapılandırılmadı (mobile/environment.js).'
+            : 'Apple ile giriş kimliği henüz yapılandırılmadı.',
+        );
+      } else if (result.reason !== 'cancelled') {
+        setError(result.message || 'Sosyal giriş başarısız oldu.');
+      }
+      return;
+    }
+    await finishOAuth(result, []);
   }
 
   async function toggleNotificationPermission() {
@@ -314,6 +365,39 @@ export default function AuthScreen({session, onSessionChange}) {
             onPress={submitAuth}
           />
           {mode === 'verify' && <Action title="Kodu tekrar gönder" onPress={resendCode} />}
+          {pendingOAuth && (
+            <View style={ui.softCard}>
+              <Text style={ui.body}>İlk sosyal giriş onayı ({pendingOAuth.provider})</Text>
+              <View style={ui.row}>
+                <Switch accessibilityLabel="18 yaş ve üzerindeyim" value={age18} onValueChange={setAge18} />
+                <Text style={ui.body}>18 yaş ve üzerindeyim</Text>
+              </View>
+              <View style={ui.row}>
+                <Switch accessibilityLabel="Kullanım koşullarını okudum" value={terms} onValueChange={setTerms} />
+                <Text style={ui.body}>Kullanım koşullarını okudum</Text>
+              </View>
+              <View style={ui.row}>
+                <Switch accessibilityLabel="Gizlilik metnini okudum" value={privacy} onValueChange={setPrivacy} />
+                <Text style={ui.body}>Gizlilik metnini okudum</Text>
+              </View>
+              <Action
+                variant="primary"
+                title="Onayla ve girişi tamamla"
+                onPress={() => {
+                  const p = [];
+                  if (age18) p.push('age_18');
+                  if (terms) p.push('terms');
+                  if (privacy) p.push('privacy');
+                  finishOAuth(pendingOAuth, p);
+                }}
+              />
+              <Action title="İptal" onPress={() => setPendingOAuth(null)} />
+            </View>
+          )}
+          <View style={ui.softCard}>
+            <Action title="Google ile devam et" disabled={busy} onPress={() => startOAuth('google')} />
+            {isAppleSignInSupported() && <Action title="Apple ile devam et" disabled={busy} onPress={() => startOAuth('apple')} />}
+          </View>
           <View style={ui.row}>
             <Pressable onPress={() => setMode(mode === 'login' ? 'register' : 'login')}>
               <Text style={{color: palette.primary, fontWeight: '600', paddingVertical: 8}}>

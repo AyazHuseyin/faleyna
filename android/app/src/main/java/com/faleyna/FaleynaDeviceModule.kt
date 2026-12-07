@@ -19,6 +19,8 @@ import com.facebook.react.bridge.ReactContextBaseJavaModule
 import com.facebook.react.bridge.ReactMethod
 import com.facebook.react.modules.core.PermissionAwareActivity
 import com.facebook.react.modules.core.PermissionListener
+import com.google.firebase.FirebaseApp
+import com.google.firebase.messaging.FirebaseMessaging
 import java.util.UUID
 
 class FaleynaDeviceModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaModule(reactContext), PermissionListener {
@@ -37,11 +39,36 @@ class FaleynaDeviceModule(reactContext: ReactApplicationContext) : ReactContextB
 
     @ReactMethod
     fun getDeviceInfo(promise: Promise) {
+        val prefs = reactApplicationContext.getSharedPreferences("faleyna_device", Context.MODE_PRIVATE)
+        val cachedToken = prefs.getString("fcm_token", null)
+        if (FirebaseApp.getApps(reactApplicationContext).isNotEmpty()) {
+            FirebaseMessaging.getInstance().token
+                .addOnSuccessListener { liveToken ->
+                    prefs.edit().putString("fcm_token", liveToken).apply()
+                    val map = Arguments.createMap().apply {
+                        putString("deviceId", stableDeviceId())
+                        putString("platform", "android")
+                        putString("osVersion", Build.VERSION.SDK_INT.toString())
+                        putString("pushToken", liveToken)
+                    }
+                    promise.resolve(map)
+                }
+                .addOnFailureListener {
+                    val map = Arguments.createMap().apply {
+                        putString("deviceId", stableDeviceId())
+                        putString("platform", "android")
+                        putString("osVersion", Build.VERSION.SDK_INT.toString())
+                        putString("pushToken", cachedToken)
+                    }
+                    promise.resolve(map)
+                }
+            return
+        }
         val map = Arguments.createMap().apply {
             putString("deviceId", stableDeviceId())
             putString("platform", "android")
             putString("osVersion", Build.VERSION.SDK_INT.toString())
-            putString("pushToken", null)
+            putString("pushToken", cachedToken)
         }
         promise.resolve(map)
     }

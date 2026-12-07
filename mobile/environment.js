@@ -4,3 +4,12 @@ export const apiBase = __DEV__
   ? Platform.select({android:'http://10.0.2.2:5080', ios:'http://localhost:5080'})
   : 'https://api.faleyna.com';
 export const simulateNoFill = false;
+
+export const providers = {
+  revenueCatAndroidKey: '',
+  revenueCatIosKey: '',
+  googleWebClientId: '',
+  googleIosClientId: '',
+  admobInterstitialUnitId: '',
+  admobRewardedUnitId: '',
+};

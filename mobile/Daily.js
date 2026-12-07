@@ -22,6 +22,40 @@ export const signs = [
 
 const cache = new Map();
 
+export const SIGN_SYMBOLS = {
+  koc: '♈', boga: '♉', ikizler: '♊', yengec: '♋', aslan: '♌', basak: '♍',
+  terazi: '♎', akrep: '♏', yay: '♐', oglak: '♑', kova: '♒', balik: '♓',
+};
+
+function cardSuitGlyph(code = '') {
+  if (code.includes('kupa')) return '🏆';
+  if (code.includes('kilic')) return '⚔';
+  if (code.includes('tilsim')) return '🪙';
+  if (code.includes('degnek')) return '🪄';
+  if (code.includes('gunes')) return '☀';
+  if (code.includes('ay')) return '☽';
+  if (code.includes('yildiz')) return '★';
+  return '✦';
+}
+
+export function TarotCardFrame({code, positionLabel}) {
+  return (
+    <View
+      style={{
+        borderRadius: 16,
+        borderWidth: 2,
+        borderColor: palette.highlight,
+        backgroundColor: '#2f1c35',
+        padding: 14,
+        gap: 4,
+      }}>
+      {!!positionLabel && <Text style={{fontSize: 12, fontWeight: '600', color: '#e6c57a'}}>{positionLabel}</Text>}
+      <Text style={{fontSize: 22, color: '#f7d98a'}}>{cardSuitGlyph(code)}</Text>
+      <Text style={{fontSize: 18, fontWeight: '700', color: '#fffdf9'}}>{formatCardTitle(code)}</Text>
+    </View>
+  );
+}
+
 export function formatCardTitle(code) {
   if (!code) return '';
   const idx = code.indexOf('-');
@@ -118,6 +152,7 @@ export function Daily({kind}) {
     };
   }, [kind, attempt]);
 
+  const glyph = kind === 'intention' ? '✦ ' : `${SIGN_SYMBOLS[kind] || ''} `;
   const title = kind === 'intention' ? 'Günün niyeti' : `${signs.find(s => s.id === kind)?.name} · Günlük burç`;
 
   return (
@@ -125,6 +160,7 @@ export function Daily({kind}) {
       <Text accessibilityRole="header" style={{fontSize: 28, color: '#38213c', fontWeight: '600'}}>
         {title}
       </Text>
+      <Text style={ui.badge}>{glyph}{kind === 'intention' ? 'Günlük editör seçimi' : 'Astrolojik günlük yorum'}</Text>
       {item ? (
         <>
           <Text style={ui.muted}>{item.day}</Text>
@@ -187,10 +223,7 @@ export function DailyCard({session, onSessionChange, onOpenAuth}) {
           <Text style={ui.muted}>
             {draw.day} · {draw.alreadyDrawn ? 'Bugünkü kartın (yeni hak tüketilmedi)' : 'Bugünkü yeni çekimin'}
           </Text>
-          <View style={ui.softCard}>
-            <Text style={ui.title}>{formatCardTitle(draw.card)}</Text>
-            <Text style={ui.muted}>Kart kodu: {draw.card}</Text>
-          </View>
+          <TarotCardFrame code={draw.card} positionLabel="Günün kartı" />
           <Action
             title="Paylaş"
             onPress={() => Share.share({message: `Günün kartı (${draw.day}) · ${formatCardTitle(draw.card)}`})}

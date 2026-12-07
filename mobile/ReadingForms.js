@@ -2,7 +2,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import React, {useEffect, useMemo, useState} from 'react';
 import {Image, Linking, NativeModules, Switch, Text, TextInput, View} from 'react-native';
 import {apiMultipartRequest, apiRequest, newUuid} from './api';
-import {Action, formatCardTitle} from './Daily';
+import {Action, formatCardTitle, TarotCardFrame} from './Daily';
 import {palette, ui} from './theme';
 
 const DREAM_DRAFT_KEY = 'faleyna.dream.draft.v1';
@@ -396,10 +396,14 @@ export default function ReadingComposer({offer, quota, session, onSessionChange,
           <Text style={ui.body}>Seçilen kart sırası ({cards.length}/3):</Text>
           {[0, 1, 2].map(slot => (
             <View key={slot} style={ui.softCard}>
-              <Text style={ui.body}>
-                {slot + 1}. Pozisyon: {cards[slot] ? formatCardTitle(cards[slot]) : 'Seçilmedi'}
-              </Text>
-              {cards[slot] && <Action title={`${slot + 1}. kartı kaldır`} onPress={() => removeCardAt(slot)} />}
+              {cards[slot] ? (
+                <>
+                  <TarotCardFrame code={cards[slot]} positionLabel={`${slot + 1}. Pozisyon`} />
+                  <Action title={`${slot + 1}. kartı kaldır`} onPress={() => removeCardAt(slot)} />
+                </>
+              ) : (
+                <Text style={ui.body}>{slot + 1}. Pozisyon: Seçilmedi</Text>
+              )}
             </View>
           ))}
           <View style={ui.row}>

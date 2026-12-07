@@ -7,7 +7,7 @@ import mobileAds, {
   RewardedAdEventType,
   TestIds,
 } from 'react-native-google-mobile-ads';
-import {simulateNoFill} from './environment';
+import {providers, simulateNoFill} from './environment';
 
 let ad;
 let loaded = false;
@@ -20,6 +20,10 @@ let busy = false;
 let resume;
 const key = 'faleyna.home.interstitial.v1';
 
+function resolveUnit(configuredId, fallbackId) {
+  return !__DEV__ && configuredId ? configuredId : fallbackId;
+}
+
 export async function preloadDailyAd() {
   if (started || simulateNoFill) return;
   started = true;
@@ -27,7 +31,9 @@ export async function preloadDailyAd() {
     const consent = await AdsConsent.gatherConsent();
     if (!consent.canRequestAds) return;
     await mobileAds().initialize();
-    ad = InterstitialAd.createForAdRequest(TestIds.INTERSTITIAL, {requestNonPersonalizedAdsOnly: true});
+    ad = InterstitialAd.createForAdRequest(resolveUnit(providers.admobInterstitialUnitId, TestIds.INTERSTITIAL), {
+      requestNonPersonalizedAdsOnly: true,
+    });
     ad.addAdEventListener(AdEventType.LOADED, () => {
       loaded = true;
     });
@@ -41,7 +47,9 @@ export async function preloadDailyAd() {
     });
     ad.load();
 
-    rewarded = RewardedAd.createForAdRequest(TestIds.REWARDED, {requestNonPersonalizedAdsOnly: true});
+    rewarded = RewardedAd.createForAdRequest(resolveUnit(providers.admobRewardedUnitId, TestIds.REWARDED), {
+      requestNonPersonalizedAdsOnly: true,
+    });
     rewarded.addAdEventListener(RewardedAdEventType.LOADED, () => {
       rewardedLoaded = true;
     });

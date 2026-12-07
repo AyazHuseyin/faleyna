@@ -15,6 +15,7 @@ android {
         targetSdk rootProject.ext.targetSdkVersion
         versionCode 1
         versionName "0.1.0"
+        missingDimensionStrategy 'store', 'play'
     }
     signingConfigs {
         release {
@@ -41,4 +42,9 @@ android {
 dependencies {
     implementation("com.facebook.react:react-android")
     implementation("com.facebook.react:hermes-android")
+    implementation("com.google.firebase:firebase-messaging:24.1.0")
+}
+
+if (file("google-services.json").exists()) {
+    apply plugin: "com.google.gms.google-services"
 }

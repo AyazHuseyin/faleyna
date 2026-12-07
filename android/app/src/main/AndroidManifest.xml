@@ -7,7 +7,7 @@
       <action android:name="android.media.action.IMAGE_CAPTURE"/>
     </intent>
   </queries>
-  <application android:name=".MainApplication" android:label="Faleyna" android:theme="@style/AppTheme"
+  <application android:name=".MainApplication" android:label="Faleyna" android:icon="@drawable/ic_launcher" android:theme="@style/AppTheme"
       android:allowBackup="false">
     <provider
         android:name="androidx.core.content.FileProvider"
@@ -32,5 +32,12 @@
         <data android:scheme="faleyna" android:host="reading"/>
       </intent-filter>
     </activity>
+    <service
+        android:name=".FaleynaMessagingService"
+        android:exported="false">
+      <intent-filter>
+        <action android:name="com.google.firebase.MESSAGING_EVENT"/>
+      </intent-filter>
+    </service>
   </application>
 </manifest>

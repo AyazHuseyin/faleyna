@@ -1,7 +1,8 @@
 import React, {useEffect, useState} from 'react';
 import {Share, Text, View} from 'react-native';
 import {apiRequest, newUuid, subscribeReadingUpdates} from './api';
-import {Action, formatCardTitle} from './Daily';
+import {buyStorePack, fetchStoreOffers, isBillingConfigured, restoreStorePurchases} from './billing';
+import {Action, formatCardTitle, TarotCardFrame} from './Daily';
 import {showRewardedAmethystAd} from './dailyAd';
 import {ChartWheel} from './ReadingForms';
 import {ui} from './theme';
@@ -30,8 +31,11 @@ export default function HistoryWallet({session, onSessionChange, initialReadingI
   const [history, setHistory] = useState([]);
   const [wallet, setWallet] = useState(null);
   const [packs, setPacks] = useState([]);
+  const [storeOffers, setStoreOffers] = useState({});
+  const [accountId, setAccountId] = useState(null);
   const [detail, setDetail] = useState(null);
   const [adBusy, setAdBusy] = useState(false);
+  const [billingBusy, setBillingBusy] = useState(false);
   const [status, setStatus] = useState('');
   const [error, setError] = useState('');
 
@@ -39,19 +43,25 @@ export default function HistoryWallet({session, onSessionChange, initialReadingI
     if (!session) return;
     setError('');
     try {
-      const [p, h, w, pk, notif] = await Promise.all([
+      const [p, h, w, pk, notif, prof] = await Promise.all([
         apiRequest('/readings/pending', {session, onSessionChange}),
         apiRequest('/history?limit=10', {session, onSessionChange}),
         apiRequest('/wallet', {session, onSessionChange}),
         apiRequest('/wallet/packs'),
         apiRequest('/notifications', {session, onSessionChange}).catch(() => null),
+        apiRequest('/profile', {session, onSessionChange}).catch(() => null),
       ]);
       setPending(p || []);
       setHistory(h || []);
       setWallet(w);
       setPacks(pk || []);
+      if (prof?.accountId) setAccountId(prof.accountId);
       if (notif && typeof notif.unreadCount === 'number') {
         onUnreadChange?.(notif.unreadCount);
+      }
+      if (Array.isArray(pk) && pk.length > 0 && isBillingConfigured()) {
+        const offersMap = await fetchStoreOffers(pk.map(x => x.productId), prof?.accountId);
+        setStoreOffers(offersMap);
       }
     } catch (e) {
       setError(e.message);
@@ -101,6 +111,48 @@ export default function HistoryWallet({session, onSessionChange, initialReadingI
       setStatus('Yorum kaydı silindi.');
     } catch (e) {
       setError(e.message);
+    }
+  }
+
+  async function handleBuyPack(pk) {
+    if (billingBusy) return;
+    setBillingBusy(true);
+    setError('');
+    setStatus('');
+    try {
+      const res = await buyStorePack(pk.productId, accountId, storeOffers[pk.productId]);
+      if (res.ok) {
+        await loadAll();
+        setStatus(`${pk.title} satın alımı mağazadan alındı; bakiye mutabakatı tamamlanınca cüzdanına yansır.`);
+      } else if (res.reason === 'not_configured') {
+        setError('RevenueCat mağaza anahtarı henüz girilmedi (mobile/environment.js).');
+      } else if (res.reason === 'product_missing') {
+        setError(`${pk.productId} ürünü mağaza konsolunda henüz tanımlı değil.`);
+      } else if (res.reason !== 'cancelled') {
+        setError(res.message || 'Satın alma tamamlanamadı.');
+      }
+    } finally {
+      setBillingBusy(false);
+    }
+  }
+
+  async function handleRestorePurchases() {
+    if (billingBusy) return;
+    setBillingBusy(true);
+    setError('');
+    setStatus('');
+    try {
+      const res = await restoreStorePurchases(accountId);
+      if (res.ok) {
+        await loadAll();
+        setStatus('Satın alımlar mağaza ile eşleştirildi.');
+      } else if (res.reason === 'not_configured') {
+        setError('RevenueCat mağaza anahtarı henüz girilmedi.');
+      } else {
+        setError(res.message || 'Geri yükleme başarısız.');
+      }
+    } finally {
+      setBillingBusy(false);
     }
   }
 
@@ -170,8 +222,18 @@ export default function HistoryWallet({session, onSessionChange, initialReadingI
           {packs.length > 0 && (
             <View style={ui.softCard}>
               <Text style={ui.body}>Mağaza paketleri</Text>
-              <Text style={ui.muted}>{packs.map(pk => pk.title).join(' · ')}</Text>
-              <Text style={ui.muted}>Google Play ve App Store ürün tanımları eşlendiğinde uygulama içi satın alma buradan açılır.</Text>
+              {packs.map(pk => {
+                const price = storeOffers[pk.productId]?.priceString;
+                return (
+                  <Action
+                    key={pk.productId}
+                    disabled={billingBusy}
+                    title={price ? `${pk.title} · ${price} · Satın al` : `${pk.title} · Satın al`}
+                    onPress={() => handleBuyPack(pk)}
+                  />
+                );
+              })}
+              <Action disabled={billingBusy} title="Satın alımları geri yükle" onPress={handleRestorePurchases} />
             </View>
           )}
           {wallet.ledger?.length > 0 && (
@@ -193,7 +255,11 @@ export default function HistoryWallet({session, onSessionChange, initialReadingI
             Yorum durumu: {detail.state === 'complete' ? 'Hazır' : detail.state}
           </Text>
           {detail.cards?.length > 0 && (
-            <Text style={ui.muted}>Seçilen kartlar: {detail.cards.map(formatCardTitle).join(' → ')}</Text>
+            <View style={{gap: 8}}>
+              {detail.cards.map((c, idx) => (
+                <TarotCardFrame key={`${c}-${idx}`} code={c} positionLabel={`${idx + 1}. Kart`} />
+              ))}
+            </View>
           )}
           {detail.result ? (
             <>

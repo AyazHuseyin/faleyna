@@ -404,7 +404,7 @@ internal static class AuthApi
         var token = AuthSession.TokenHash(context);
         if (token is null) return Results.Unauthorized();
         await using var cmd = db.CreateCommand($"""
-            SELECT p.email,p.display_name,p.email_verified,p.available,p.held,p.consents
+            SELECT s.account_id,p.email,p.display_name,p.email_verified,p.available,p.held,p.consents
             FROM ({AuthSession.Query}) s CROSS JOIN LATERAL app.get_profile(s.account_id) p
             """);
         cmd.Parameters.AddWithValue(token);
@@ -412,11 +412,12 @@ internal static class AuthApi
         if (!await reader.ReadAsync(ct)) return Results.Unauthorized();
         return Results.Ok(new
         {
-            email = reader.GetString(0),
-            displayName = reader.IsDBNull(1) ? null : reader.GetString(1),
-            emailVerified = reader.GetBoolean(2),
-            wallet = new { available = reader.GetInt64(3), held = reader.GetInt64(4) },
-            consents = reader.GetFieldValue<string[]>(5)
+            accountId = reader.GetGuid(0),
+            email = reader.GetString(1),
+            displayName = reader.IsDBNull(2) ? null : reader.GetString(2),
+            emailVerified = reader.GetBoolean(3),
+            wallet = new { available = reader.GetInt64(4), held = reader.GetInt64(5) },
+            consents = reader.GetFieldValue<string[]>(6)
         });
     }
 
