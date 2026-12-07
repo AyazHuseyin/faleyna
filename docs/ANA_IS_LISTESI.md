@@ -1,6 +1,6 @@
 # Faleyna 2.0 ana iş listesi
 
-**7 Aralık 2026 · 35/76 iş tamamlandı, 41 iş açık.** Kişisel sunucuda Docker ile API, PostgreSQL ve bakım worker’ı çalışıyor. api.faleyna.com için dış DNS ve HTTPS kabulü açık. Mağaza sürümleri ve gerçek sağlayıcı entegrasyonları ayrı teslimlerdir.
+**7 Aralık 2026 · 36/76 iş tamamlandı, 40 iş açık.** Kişisel sunucuda Docker ile API, PostgreSQL ve bakım worker’ı çalışıyor; `https://api.faleyna.com` üzerinde HTTPS ve SignalR aktif. Mağaza sürümleri ve gerçek sağlayıcı entegrasyonları ayrı teslimlerdir.
 
 Bu belge kişisel depoda tutulur. Kaynakları, ürün sahibinin 30 bölümlük vizyonu, geliştirme paketindeki ana plan revizyon 0.2, eski ürün referansı ve sonraki kararlarıdır. Eski DB veya yedek yoktur. Yeni sistem faleyna.com üzerinde kurulacaktır.
 
@@ -110,7 +110,7 @@ Kullanıcının gördüğü sözler ile çalışan sistemin davranışı örtü�
 Geliştirme ve test sonrasında önce izole kabul ortamında, ardından kontrollü üretim geçişinde doğrula.
 
 - [x] 08.01 Sunucu kapasitesi, ağ, disk ve kişisel erişimi doğrula. DEV/UAT/PROD yapılandırmalarını, ayrı sırları ve en az yetkili servis hesaplarını hazırla. [Kapasite, ağ ve ortam ayrımı](UAT.md)
-- [ ] 08.02 API, worker ve PostgreSQL için Docker yapılandırmasını kur. DB özel ağda kalsın. Reverse proxy üzerinden faleyna.com için onaylı API adresinde HTTPS ve SignalR çalışsın.
+- [x] 08.02 API, worker ve PostgreSQL için Docker yapılandırmasını kur. DB özel ağda kalsın. Reverse proxy üzerinden faleyna.com için onaylı API adresinde HTTPS ve SignalR çalışsın. [Alan adı ve HTTPS doğrulaması](UAT.md)
 - [x] 08.03 Sürümlü imaj üretme, migration, sağlık kontrolü, dağıtım ve önceki sürüme dönüşü UAT’ta dene. Eski istemciler için uyumluluk kararını belgeye bağla. [Sunucuda sürüm geri dönüşü](UAT.md)
 - [ ] 08.04 Her gece şifreli, sunucudan ayrı yedek al. Yaklaşık 30 günlük döngüyü onayla. Başarısız yedeğin alarmını, güvenli eski yedek temizliğini ve izole DB’ye geri yüklemeyi fiilen doğrula.
 - [ ] 08.05 Dış erişim, CPU/RAM/disk, API gecikmesi, kuyruk, Gemini bütçesi, ödeme farkı, mobil çökme, sertifika, e-posta ve yedekleri izle. Kişisel içeriksiz logları döndür. Arızayı ve düzeldiğini bildiren alarmları dene.

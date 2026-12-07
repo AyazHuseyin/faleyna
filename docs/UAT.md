@@ -27,6 +27,10 @@ Tatbikat yalnız faleyna_uat projesini kullanır. Başarılı veya yarıda kalan
 
 d2da6fb imajı ve sekizinci migration ile tatbikat tekrarlandı. Süresi dolan iş 3 saniyede, DB 8 saniyede geri geldi. Önceki imaja geçiş ve geri dönüş toplam 6 saniye sürdü. Son kontrolde API ve worker d2da6fb imajından çalışıyordu. Sunucuda OpenAPI v1 belgesi okundu. DEV, UAT ve PROD için bağımsız parola dosyalarının izinleri 0600 doğrulandı. Yalnız UAT servisleri başlatıldı.
 
+`0958900` sürümü UAT ortamına kuruldu ve PostgreSQL şeması 14. migration'a yükseltildi. `faleyna_uat-db-1`, `faleyna_uat-api-1` ve `faleyna_uat-worker-1` servislerinin çalıştığı, PostgreSQL'in yalnız `internal: true` özel ağda kaldığı (dış port eşlemesi yok) ve API'nin yalnız `127.0.0.1:15080` üzerinde dinlediği doğrulandı.
+
 ## Adres ve yayın sınırı
 
 Ürün sahibinin seçtiği tek API adresi api.faleyna.com. Alan adının bu sunucuyu çözmesi ve kendisini kapsayan sertifika dış HTTPS kabulünün önkoşullarıdır. Ana sitenin sertifikası faleyna.com ve www.faleyna.com için düzenlenmiştir. Alan adı betiği mevcut ana siteyi değiştirmeden ayrı Nginx sunucu bloğu kurar. [Alan adı kurulumu](../infra/api-domain.sh)
+
+7 Aralık 2026'da `api.faleyna.com` A kaydı tanımlandıktan sonra `api-domain.sh` ile Let's Encrypt TLS sertifikası ve Nginx reverse proxy kurulumu tamamlandı. Dış ağdan `https://api.faleyna.com/health/ready`, `https://api.faleyna.com/openapi/v1.json` ve `https://api.faleyna.com/api/v1/wallet/packs` uçlarından HTTP 200 yanıtı; `/hubs/readings/negotiate` üzerinden WebSocket müzakeresi ve `101 Switching Protocols` yükseltmesi doğrulandı.
