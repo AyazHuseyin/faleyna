@@ -15,3 +15,6 @@ if [[ ! -e "$envfile" ]]; then
 elif ! grep -q '^WORKER_PASSWORD=' "$envfile"; then
   printf 'WORKER_PASSWORD=%s\n' "$(openssl rand -hex 32)" >> "$envfile"
 fi
+if ! grep -q '^GENERATION_PASSWORD=' "$envfile"; then
+  printf 'GENERATION_PASSWORD=%s\n' "$(openssl rand -hex 32)" >> "$envfile"
+fi

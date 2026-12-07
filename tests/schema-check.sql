@@ -8,7 +8,7 @@ BEGIN
  BEGIN INSERT INTO app.identity VALUES('test','subject',other_id); RAISE EXCEPTION 'duplicate accepted'; EXCEPTION WHEN unique_violation THEN NULL; END;
  INSERT INTO app.session VALUES(decode('aabb','hex'),other_id,now()+interval '1 day',null);
  INSERT INTO app.device VALUES(gen_random_uuid(),other_id,'android','synthetic');
- INSERT INTO app.policy VALUES('privacy',1);
+ INSERT INTO app.policy VALUES('privacy',1) ON CONFLICT DO NOTHING;
  INSERT INTO app.consent(account_id,code,version) VALUES(other_id,'privacy',1);
  INSERT INTO app.reading(owner_id,kind,request_key,ready_at,created_at) SELECT u,'coffee',gen_random_uuid(),now(),now()-i*interval '1 second' FROM generate_series(1,2500) i;
  UPDATE app.reading SET state='processing' WHERE owner_id=u;
@@ -22,9 +22,9 @@ BEGIN
  PERFORM app.post_entry(w,op,100,0,'test');
  IF app.post_entry(w,op,100,0,'test') THEN RAISE EXCEPTION 'duplicate credit'; END IF;
  BEGIN PERFORM app.post_entry(w,gen_random_uuid(),-101,101,'hold'); RAISE EXCEPTION 'overdraft'; EXCEPTION WHEN check_violation THEN NULL; END;
- INSERT INTO app.prompt VALUES('coffee',1,'synthetic');
+ INSERT INTO app.prompt VALUES('coffee',777,'synthetic');
  INSERT INTO app.model VALUES('test',1,'synthetic');
- INSERT INTO app.ai_usage VALUES(current_date,'coffee','test',1,1,1,10,12,0);
+ INSERT INTO app.ai_usage VALUES(current_date,'coffee','test',1,777,1,10,12,0);
  INSERT INTO app.job(reading_id,task,state) VALUES(r,'generate','queued');
  INSERT INTO app.outbox(reading_id,event,channel,due_at) VALUES(r,'ready','push',now());
  DELETE FROM app.account WHERE id=other_id;

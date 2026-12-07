@@ -2,7 +2,7 @@
   "openapi": "3.0.3",
   "info": {
     "title": "Faleyna API",
-    "version": "1.0.0"
+    "version": "1.3.0"
   },
   "servers": [
     {
@@ -410,7 +410,143 @@
           }
         }
       }
-    }
+    },
+    "/daily/{kind}": {
+      "get": {
+        "operationId": "daily",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "kind",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "intention",
+                "koc",
+                "boga",
+                "ikizler",
+                "yengec",
+                "aslan",
+                "basak",
+                "terazi",
+                "akrep",
+                "yay",
+                "oglak",
+                "kova",
+                "balik"
+              ]
+            }
+          },
+          {
+            "in": "query",
+            "name": "locale",
+            "schema": {
+              "type": "string",
+              "default": "tr"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Başarılı",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Daily"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "İçerik veya dil yok"
+          },
+          "503": {
+            "description": "Veritabanı erişilemiyor"
+          }
+        }
+      }
+    },
+    "/astrology/chart": {
+      "post": {
+        "operationId": "chart",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChartInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Başarılı",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChartFacts"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Tarih, yer ya da saat dilimi geçersiz"
+          }
+        }
+      }
+    },
+    "/astrology/solar-return": {
+      "post": {
+        "operationId": "solarReturn",
+        "responses": { "200": { "description": "Başarılı" }, "400": { "description": "Geçersiz girdi" } }
+      }
+    },
+    "/astrology/transit": {
+      "post": {
+        "operationId": "transit",
+        "responses": { "200": { "description": "Başarılı" }, "400": { "description": "Geçersiz aralık veya girdi" } }
+      }
+    },
+    "/astrology/compatibility": {
+      "post": {
+        "operationId": "compatibility",
+        "responses": { "200": { "description": "Başarılı" }, "400": { "description": "İzin veya girdi eksik" } }
+      }
+    },
+    "/daily/card": {
+      "post": {
+        "operationId": "dailyCard",
+        "security": [{ "session": [] }],
+        "responses": { "200": { "description": "Günün kartı" }, "401": { "description": "Oturum gerekli" } }
+      }
+    },
+    "/auth/register": { "post": { "operationId": "register", "responses": { "201": { "description": "Oluşturuldu" }, "409": { "description": "Çakışma" }, "422": { "description": "Geçersiz girdi" } } } },
+    "/auth/verify-email": { "post": { "operationId": "verifyEmail", "responses": { "204": { "description": "Doğrulandı" }, "400": { "description": "Geçersiz kod" } } } },
+    "/auth/resend-verification": { "post": { "operationId": "resendVerification", "responses": { "204": { "description": "İşlendi" } } } },
+    "/auth/login": { "post": { "operationId": "login", "responses": { "200": { "description": "Oturum açıldı" }, "401": { "description": "Yetkisiz" }, "403": { "description": "E-posta doğrulanmamış" } } } },
+    "/auth/oauth": { "post": { "operationId": "oauthLogin", "responses": { "200": { "description": "Oturum açıldı" }, "401": { "description": "Geçersiz belirteç" } } } },
+    "/auth/refresh": { "post": { "operationId": "refreshSession", "responses": { "200": { "description": "Yenilendi" }, "401": { "description": "Yetkisiz" } } } },
+    "/auth/logout": { "post": { "operationId": "logout", "security": [{ "session": [] }], "responses": { "204": { "description": "Çıkış yapıldı" } } } },
+    "/auth/forgot-password": { "post": { "operationId": "forgotPassword", "responses": { "204": { "description": "İşlendi" } } } },
+    "/auth/reset-password": { "post": { "operationId": "resetPassword", "responses": { "204": { "description": "Güncellendi" }, "400": { "description": "Geçersiz kod" } } } },
+    "/profile": {
+      "get": { "operationId": "getProfile", "security": [{ "session": [] }], "responses": { "200": { "description": "Profil" } } },
+      "patch": { "operationId": "updateProfile", "security": [{ "session": [] }], "responses": { "204": { "description": "Güncellendi" } } },
+      "delete": { "operationId": "deleteProfile", "security": [{ "session": [] }], "responses": { "204": { "description": "Silindi" } } }
+    },
+    "/profile/consents": { "post": { "operationId": "setConsent", "security": [{ "session": [] }], "responses": { "204": { "description": "Güncellendi" } } } },
+    "/support": { "post": { "operationId": "createSupport", "responses": { "201": { "description": "Kaydedildi" } } } },
+    "/devices": { "post": { "operationId": "upsertDevice", "security": [{ "session": [] }], "responses": { "204": { "description": "Kaydedildi" } } } },
+    "/quotes/{id}/confirm-coffee": { "post": { "operationId": "confirmCoffee", "security": [{ "session": [] }], "responses": { "200": { "description": "Alındı" }, "422": { "description": "Geçersiz fotoğraf" } } } },
+    "/readings/pending": { "get": { "operationId": "pendingReadings", "security": [{ "session": [] }], "responses": { "200": { "description": "Bekleyenler" } } } },
+    "/readings/{id}/read": { "post": { "operationId": "markRead", "security": [{ "session": [] }], "responses": { "204": { "description": "Okundu" } } } },
+    "/readings/{id}/like": { "post": { "operationId": "setLiked", "security": [{ "session": [] }], "responses": { "204": { "description": "Güncellendi" } } } },
+    "/wallet": { "get": { "operationId": "getWallet", "security": [{ "session": [] }], "responses": { "200": { "description": "Cüzdan" } } } },
+    "/wallet/packs": { "get": { "operationId": "walletPacks", "responses": { "200": { "description": "Ametist paketleri" } } } },
+    "/wallet/ad-reward": { "post": { "operationId": "recordAdReward", "security": [{ "session": [] }], "responses": { "200": { "description": "İşlendi" } } } },
+    "/webhooks/revenuecat": { "post": { "operationId": "revenuecatWebhook", "responses": { "200": { "description": "Mutabakat sonucu" }, "401": { "description": "Geçersiz sır" } } } }
   },
   "components": {
     "securitySchemes": {
@@ -533,8 +669,13 @@
           "kind": {
             "type": "string",
             "enum": [
+              "coffee",
               "tarot",
-              "dream"
+              "dream",
+              "natal",
+              "solar",
+              "transit",
+              "compatibility"
             ]
           },
           "advisor": {
@@ -565,6 +706,110 @@
             },
             "maxItems": 3,
             "nullable": true
+          },
+          "chart": {
+            "$ref": "#/components/schemas/ChartInput"
+          }
+        }
+      },
+      "ChartInput": {
+        "type": "object",
+        "required": [
+          "date",
+          "latitude",
+          "longitude",
+          "zone"
+        ],
+        "properties": {
+          "date": {
+            "type": "string",
+            "format": "date"
+          },
+          "time": {
+            "type": "string",
+            "nullable": true,
+            "example": "03:06:00"
+          },
+          "latitude": {
+            "type": "number",
+            "minimum": -90,
+            "maximum": 90
+          },
+          "longitude": {
+            "type": "number",
+            "minimum": -180,
+            "maximum": 180
+          },
+          "zone": {
+            "type": "string"
+          },
+          "offsetMinutes": {
+            "type": "integer",
+            "nullable": true
+          }
+        }
+      },
+      "ChartFacts": {
+        "type": "object",
+        "required": [
+          "approximate",
+          "planets",
+          "ascendant",
+          "wholeSignHouses"
+        ],
+        "properties": {
+          "approximate": {
+            "type": "boolean"
+          },
+          "planets": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "body",
+                "longitude"
+              ],
+              "properties": {
+                "body": {
+                  "type": "string"
+                },
+                "longitude": {
+                  "type": "number"
+                }
+              }
+            }
+          },
+          "ascendant": {
+            "type": "number",
+            "nullable": true
+          },
+          "wholeSignHouses": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            },
+            "nullable": true
+          }
+        }
+      },
+      "Daily": {
+        "type": "object",
+        "required": [
+          "day",
+          "body",
+          "expiresAt"
+        ],
+        "properties": {
+          "day": {
+            "type": "string",
+            "format": "date"
+          },
+          "body": {
+            "type": "string"
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
           }
         }
       }

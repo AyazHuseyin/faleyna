@@ -46,8 +46,17 @@ done
   printf "CREATE ROLE faleyna_worker LOGIN PASSWORD '%s';\n" "$WORKER_PASSWORD"
   printf '\\endif\n'
   echo 'GRANT USAGE ON SCHEMA app TO faleyna_worker;'
-  echo 'GRANT EXECUTE ON FUNCTION app.daily_message(text,text,timestamptz) TO faleyna_api;'
+  printf "SELECT NOT EXISTS(SELECT FROM pg_roles WHERE rolname='faleyna_generation') AS needed \\gset\n"
+  printf '\\if :needed\n'
+  printf "CREATE ROLE faleyna_generation LOGIN PASSWORD '%s';\n" "$GENERATION_PASSWORD"
+  printf '\\endif\n'
+  echo 'GRANT USAGE ON SCHEMA app TO faleyna_generation;'
+  echo 'GRANT EXECUTE ON FUNCTION app.claim_generation(),app.generation_input(uuid,uuid),app.generation_photos(uuid,uuid),app.finish_generation(uuid,uuid,jsonb) TO faleyna_generation;'
+  echo 'GRANT EXECUTE ON FUNCTION app.confirm_chart(uuid,uuid,uuid,jsonb),app.confirm_coffee(uuid,uuid,uuid,text,bytea,bytea,bytea) TO faleyna_api;'
+  echo 'GRANT EXECUTE ON FUNCTION app.daily_message(text,text,timestamptz),app.draw_daily_card(uuid,timestamptz) TO faleyna_api;'
   echo 'GRANT EXECUTE ON FUNCTION app.make_quote(uuid,text,text),app.confirm_input(uuid,uuid,uuid,text,text[]),app.cancel_reading(uuid,uuid) TO faleyna_api;'
+  echo 'GRANT EXECUTE ON FUNCTION app.mark_reading_read(uuid,uuid),app.set_reading_liked(uuid,uuid,boolean),app.delete_reading(uuid,uuid),app.pending_readings(uuid),app.wallet_ledger(uuid,integer),app.record_ad_reward(uuid,text,text,bigint),app.upsert_device(uuid,uuid,text,text),app.record_store_purchase(text,text,uuid,uuid,bigint),app.record_store_refund(text,text,text,uuid,bigint),app.claim_due_outbox(integer) TO faleyna_api;'
+  echo 'GRANT EXECUTE ON FUNCTION app.register_email(text,text,text,text[],bytea,interval),app.login_email(text),app.oauth_login(text,text,text,text,text[]),app.create_session(uuid,bytea,bytea,interval,interval),app.refresh_session(bytea,bytea,bytea,interval,interval),app.revoke_session(bytea),app.create_auth_code(text,text,bytea,interval),app.consume_auth_code(text,text,bytea,text),app.get_profile(uuid),app.update_profile(uuid,text),app.set_consent(uuid,text,integer,boolean),app.create_support_ticket(uuid,text,text),app.delete_account(uuid) TO faleyna_api;'
   echo 'GRANT EXECUTE ON FUNCTION app.maintain_data() TO faleyna_worker;'
 } | "${sql[@]}"
 "${compose[@]}" up -d --no-build api worker

@@ -18,5 +18,26 @@ internal static class DailyApi
             context.Response.Headers.CacheControl = $"public, max-age={seconds}";
             return Results.Ok(new { day=reader.GetFieldValue<DateOnly>(0), body=reader.GetString(1), expiresAt });
         });
+
+        app.MapPost("/api/v1/daily/card", async (HttpContext context, NpgsqlDataSource db, CancellationToken ct) =>
+        {
+            var token = AuthSession.TokenHash(context);
+            if (token is null) return Results.Unauthorized();
+            await using var cmd = db.CreateCommand($"""
+                SELECT d.day,d.card,d.asset_key,d.already_drawn,d.expires_at
+                FROM ({AuthSession.Query}) s CROSS JOIN LATERAL app.draw_daily_card(s.account_id,now()) d
+                """);
+            cmd.Parameters.AddWithValue(token);
+            await using var reader = await cmd.ExecuteReaderAsync(ct);
+            if (!await reader.ReadAsync(ct)) return Results.Unauthorized();
+            return Results.Ok(new
+            {
+                day = reader.GetFieldValue<DateOnly>(0),
+                card = reader.GetString(1),
+                assetKey = reader.GetString(2),
+                alreadyDrawn = reader.GetBoolean(3),
+                expiresAt = reader.GetDateTime(4)
+            });
+        });
     }
 }

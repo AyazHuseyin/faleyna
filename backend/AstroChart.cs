@@ -1,0 +1,150 @@
+using CosineKitty;
+
+internal sealed record ChartInput(DateOnly Date, TimeOnly? Time, double Latitude, double Longitude, string Zone, int? OffsetMinutes);
+internal sealed record PlanetPosition(string Body, double Longitude);
+internal sealed record ChartFacts(bool Approximate, PlanetPosition[] Planets, double? Ascendant, int[]? WholeSignHouses);
+
+internal sealed record SolarReturnInput(ChartInput Birth, int Year, double Latitude, double Longitude, string Zone, int? OffsetMinutes);
+internal sealed record SolarReturnFacts(DateTimeOffset ReturnUtc, ChartFacts Chart);
+
+internal sealed record TransitInput(ChartInput Birth, DateOnly StartDate, DateOnly EndDate);
+internal sealed record AspectHit(string FirstBody, string SecondBody, string Aspect, double Orb);
+internal sealed record TransitDay(DateOnly Date, PlanetPosition[] Planets, AspectHit[] Aspects);
+internal sealed record TransitFacts(ChartFacts Natal, TransitDay[] Samples);
+
+internal sealed record CompatibilityInput(ChartInput First, ChartInput Second, bool SecondPersonConsent);
+internal sealed record CompatibilityFacts(ChartFacts First, ChartFacts Second, AspectHit[] Aspects);
+
+internal static class AstroChart
+{
+    private static readonly Body[] Bodies = [Body.Sun,Body.Moon,Body.Mercury,Body.Venus,Body.Mars,
+        Body.Jupiter,Body.Saturn,Body.Uranus,Body.Neptune,Body.Pluto];
+    private static readonly (string Name, double Angle)[] MajorAspects = [("Conjunction",0),("Sextile",60),("Square",90),("Trine",120),("Opposition",180)];
+    private static double Wrap(double angle) => (angle%360+360)%360;
+
+    private static DateTime ResolveUtc(DateOnly date, TimeOnly? time, double latitude, double longitude, string zoneId, int? offsetMinutes)
+    {
+        if (date.Year is < 1900 or > 2100 || Math.Abs(latitude)>90 || Math.Abs(longitude)>180)
+            throw new ArgumentException("invalid_location_or_date");
+        if (string.IsNullOrWhiteSpace(zoneId) || zoneId.Length>80 || !TimeZoneInfo.TryFindSystemTimeZoneById(zoneId,out var zone))
+            throw new ArgumentException("unknown_time_zone");
+        var local=date.ToDateTime(time ?? new TimeOnly(12,0),DateTimeKind.Unspecified);
+        if (zone.IsInvalidTime(local)) throw new ArgumentException("nonexistent_local_time");
+        var offsets=zone.IsAmbiguousTime(local) ? zone.GetAmbiguousTimeOffsets(local) : [zone.GetUtcOffset(local)];
+        var offset=offsetMinutes is int m && m is >= -840 and <= 840 ? TimeSpan.FromMinutes(m) : offsets[0];
+        if (offsets.Length>1 && offsetMinutes is null || !offsets.Contains(offset) || offsetMinutes is < -840 or > 840)
+            throw new ArgumentException("select_utc_offset");
+        return new DateTimeOffset(local,offset).UtcDateTime;
+    }
+
+    private static ChartFacts CalculateAt(AstroTime time, double latitude, double longitude, bool hasTime)
+    {
+        var planets=Bodies.Select(body=>{
+            var vector=Astronomy.GeoVector(body,time,Aberration.Corrected);
+            return new PlanetPosition(body.ToString(),Math.Round(Wrap(Astronomy.EquatorialToEcliptic(vector).elon),5)%360);
+        }).ToArray();
+        double? asc=null;
+        int[]? houses=null;
+        if (hasTime && Math.Abs(latitude)<66)
+        {
+            const double rad=Math.PI/180;
+            var theta=(15*Astronomy.SiderealTime(time)+longitude)*rad;
+            // True obliquity of date from the ecliptic north pole rotated into equatorial coordinates.
+            var pole=Astronomy.RotateVector(Astronomy.Rotation_ECT_EQD(time),new AstroVector(0,0,1,time));
+            var eps=Math.Acos(Math.Clamp(pole.z,-1,1));
+            asc=Wrap(Math.Atan2(-Math.Cos(theta),Math.Sin(theta)*Math.Cos(eps)+Math.Tan(latitude*rad)*Math.Sin(eps))/rad+180);
+            var first=(int)(asc.Value/30);
+            houses=Enumerable.Range(0,12).Select(i=>(first+i)%12*30).ToArray();
+        }
+        return new(!hasTime,planets,asc,houses);
+    }
+
+    public static ChartFacts Calculate(ChartInput input)
+    {
+        var utc = ResolveUtc(input.Date, input.Time, input.Latitude, input.Longitude, input.Zone, input.OffsetMinutes);
+        return CalculateAt(new AstroTime(utc), input.Latitude, input.Longitude, input.Time.HasValue);
+    }
+
+    public static SolarReturnFacts CalculateSolarReturn(SolarReturnInput input)
+    {
+        if (input.Year is < 1900 or > 2100 || Math.Abs(input.Latitude)>90 || Math.Abs(input.Longitude)>180)
+            throw new ArgumentException("invalid_location_or_date");
+        if (string.IsNullOrWhiteSpace(input.Zone) || input.Zone.Length>80 || !TimeZoneInfo.TryFindSystemTimeZoneById(input.Zone,out _))
+            throw new ArgumentException("unknown_time_zone");
+        var natal=Calculate(input.Birth);
+        var sunLon=natal.Planets.Single(p=>p.Body=="Sun").Longitude;
+        var anchor=new DateTime(input.Year, input.Birth.Date.Month, Math.Min(input.Birth.Date.Day, DateTime.DaysInMonth(input.Year, input.Birth.Date.Month)), 0, 0, 0, DateTimeKind.Utc).AddDays(-5);
+        var exact=Astronomy.SearchSunLongitude(sunLon, new AstroTime(anchor), 15);
+        if (exact is null) throw new ArgumentException("solar_return_not_found");
+        var returnUtc=new DateTimeOffset(exact.ToUtcDateTime(), TimeSpan.Zero);
+        return new(returnUtc, CalculateAt(exact, input.Latitude, input.Longitude, true));
+    }
+
+    private static AspectHit[] FindAspects(PlanetPosition[] first, PlanetPosition[] second, double maxOrb)
+    {
+        var hits=new List<AspectHit>();
+        foreach (var a in first)
+        {
+            foreach (var b in second)
+            {
+                var diff=Math.Abs(a.Longitude-b.Longitude);
+                if (diff>180) diff=360-diff;
+                foreach (var (name, angle) in MajorAspects)
+                {
+                    var orb=Math.Abs(diff-angle);
+                    if (orb<=maxOrb) hits.Add(new(a.Body,b.Body,name,Math.Round(orb,2)));
+                }
+            }
+        }
+        return hits.OrderBy(h=>h.Orb).Take(20).ToArray();
+    }
+
+    public static TransitFacts CalculateTransit(TransitInput input)
+    {
+        if (input.StartDate.Year is < 1900 or > 2100 || input.EndDate.Year is < 1900 or > 2100 ||
+            input.EndDate < input.StartDate || input.EndDate.DayNumber - input.StartDate.DayNumber > 90)
+            throw new ArgumentException("invalid_date_range");
+        var natal=Calculate(input.Birth);
+        var dates=new SortedSet<DateOnly>{input.StartDate, input.EndDate};
+        if (input.EndDate.DayNumber - input.StartDate.DayNumber > 1)
+            dates.Add(input.StartDate.AddDays((input.EndDate.DayNumber - input.StartDate.DayNumber)/2));
+        var samples=dates.Select(d=>{
+            var utc=d.ToDateTime(new TimeOnly(12,0), DateTimeKind.Utc);
+            var tPlanets=CalculateAt(new AstroTime(utc), 0, 0, false).Planets;
+            return new TransitDay(d, tPlanets, FindAspects(tPlanets, natal.Planets, 3.0));
+        }).ToArray();
+        return new(natal, samples);
+    }
+
+    public static CompatibilityFacts CalculateCompatibility(CompatibilityInput input)
+    {
+        if (!input.SecondPersonConsent) throw new ArgumentException("consent_required");
+        var first=Calculate(input.First);
+        var second=Calculate(input.Second);
+        return new(first, second, FindAspects(first.Planets, second.Planets, 5.0));
+    }
+
+    public static IResult Endpoint(ChartInput input)
+    {
+        try {return Results.Ok(Calculate(input));}
+        catch(ArgumentException e){return Results.BadRequest(new {code=e.Message});}
+    }
+
+    public static IResult SolarReturnEndpoint(SolarReturnInput input)
+    {
+        try {return Results.Ok(CalculateSolarReturn(input));}
+        catch(ArgumentException e){return Results.BadRequest(new {code=e.Message});}
+    }
+
+    public static IResult TransitEndpoint(TransitInput input)
+    {
+        try {return Results.Ok(CalculateTransit(input));}
+        catch(ArgumentException e){return Results.BadRequest(new {code=e.Message});}
+    }
+
+    public static IResult CompatibilityEndpoint(CompatibilityInput input)
+    {
+        try {return Results.Ok(CalculateCompatibility(input));}
+        catch(ArgumentException e){return Results.BadRequest(new {code=e.Message});}
+    }
+}

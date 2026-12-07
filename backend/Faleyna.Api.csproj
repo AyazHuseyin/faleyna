@@ -6,6 +6,7 @@
   </PropertyGroup>
   <ItemGroup>
     <EmbeddedResource Include="contracts/v1.json" LogicalName="Faleyna.Contract.V1" />
+    <PackageReference Include="CosineKitty.AstronomyEngine" Version="2.1.19" />
     <PackageReference Include="Npgsql" Version="9.0.3" />
   </ItemGroup>
 </Project>

@@ -1,7 +1,9 @@
 import React, {useEffect,useState} from 'react';
 import {ActivityIndicator,AppState,Pressable,Share,Text,View} from 'react-native';
+import {apiRequest} from './api';
 import {apiBase} from './environment';
 import {noteIntentionRead} from './dailyAd';
+import {ui} from './theme';
 
 export const signs=[{"id":"koc","name":"Koç"},{"id":"boga","name":"Boğa"},{"id":"ikizler","name":"İkizler"},{"id":"yengec","name":"Yengeç"},{"id":"aslan","name":"Aslan"},{"id":"basak","name":"Başak"},{"id":"terazi","name":"Terazi"},{"id":"akrep","name":"Akrep"},{"id":"yay","name":"Yay"},{"id":"oglak","name":"Oğlak"},{"id":"kova","name":"Kova"},{"id":"balik","name":"Balık"}];
 const cache=new Map();
@@ -57,4 +59,43 @@ export function Daily({kind}) {
       {shareFailed && <Text>Paylaşım penceresi açılamadı.</Text>}
     </> : error ? <><Text>İçerik alınamadı.</Text><Action title="Tekrar dene" onPress={()=>refresh(n=>n+1)}/></> : <ActivityIndicator accessibilityLabel="Yükleniyor"/>}
   </View>;
+}
+
+
+export function DailyCard({session, onSessionChange}) {
+  const [draw, setDraw] = useState(null);
+  const [error, setError] = useState('');
+
+  async function openCard() {
+    if (!session) {
+      setError('Günün kartını açmak için Hesap ekranından giriş yapmalısın.');
+      return;
+    }
+    setError('');
+    try {
+      const res = await apiRequest('/daily/card', {method: 'POST', body: {}, session, onSessionChange});
+      setDraw(res);
+    } catch (e) {
+      setError(e.message);
+    }
+  }
+
+  return (
+    <View style={ui.card}>
+      <Text accessibilityRole="header" style={ui.heading}>Günün kartı</Text>
+      {draw ? (
+        <>
+          <Text style={ui.muted}>{draw.day} · {draw.alreadyDrawn ? 'Bugünkü kartın' : 'Yeni çekim'}</Text>
+          <Text style={ui.title}>{draw.card}</Text>
+          <Action title="Paylaş" onPress={() => Share.share({message: `Günün kartı · ${draw.card}`})} />
+        </>
+      ) : (
+        <>
+          <Text style={ui.body}>Kartın kapalı. Aynı gün tekrar açmak ikinci hak tüketmez.</Text>
+          <Action title="Kartı aç" onPress={openCard} />
+        </>
+      )}
+      {!!error && <Text style={ui.error}>{error}</Text>}
+    </View>
+  );
 }

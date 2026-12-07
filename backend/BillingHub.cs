@@ -1,0 +1,225 @@
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json.Serialization;
+using Microsoft.AspNetCore.SignalR;
+using Npgsql;
+
+internal sealed record WalletPack(string ProductId, string Title, long Amethyst);
+
+internal static class BillingApi
+{
+    public static readonly WalletPack[] DefaultPacks =
+    [
+        new("amethyst_30", "30 Ametist", 30),
+        new("amethyst_75", "75 Ametist", 75),
+        new("amethyst_180", "180 Ametist", 180),
+        new("amethyst_400", "400 Ametist", 400),
+    ];
+
+    public static void MapBillingApi(this WebApplication app)
+    {
+        var api = app.MapGroup("/api/v1");
+        api.MapGet("/wallet/packs", (IConfiguration config) => Results.Ok(ResolvePacks(config)));
+        api.MapPost("/webhooks/revenuecat", HandleRevenueCat);
+    }
+
+    private static WalletPack[] ResolvePacks(IConfiguration config)
+    {
+        var list = new List<WalletPack>(DefaultPacks.Length);
+        foreach (var pack in DefaultPacks)
+        {
+            var overrideAmt = config.GetValue<long?>($"Billing:Packs:{pack.ProductId}");
+            list.Add(overrideAmt is > 0 and <= 50000 ? pack with { Amethyst = overrideAmt.Value } : pack);
+        }
+        return [.. list];
+    }
+
+    private static string? ResolveWebhookSecret(IConfiguration config)
+    {
+        var direct = config["Billing:RevenueCatWebhookSecret"];
+        if (!string.IsNullOrWhiteSpace(direct)) return direct.Trim();
+        var file = config["Billing:RevenueCatWebhookSecretFile"];
+        if (!string.IsNullOrWhiteSpace(file) && File.Exists(file))
+            return File.ReadAllText(file).Trim();
+        return null;
+    }
+
+    private static bool AuthorizedWebhook(HttpContext context, string expectedSecret)
+    {
+        var header = context.Request.Headers.Authorization.ToString();
+        var presented = header.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase)
+            ? header[7..].Trim()
+            : header.Trim();
+        var left = Encoding.UTF8.GetBytes(presented);
+        var right = Encoding.UTF8.GetBytes(expectedSecret);
+        return left.Length == right.Length && CryptographicOperations.FixedTimeEquals(left, right);
+    }
+
+    private static Guid DeterministicGuid(string seed)
+    {
+        var hash = SHA256.HashData(Encoding.UTF8.GetBytes(seed));
+        return new Guid(hash[..16]);
+    }
+
+    private static async Task<IResult> HandleRevenueCat(
+        RevenueCatEnvelope payload,
+        HttpContext context,
+        IConfiguration config,
+        NpgsqlDataSource db,
+        CancellationToken ct)
+    {
+        var secret = ResolveWebhookSecret(config);
+        if (string.IsNullOrEmpty(secret))
+            return Results.Problem(statusCode: 503, title: "RevenueCat webhook sırrı yapılandırılmadı.");
+        if (!AuthorizedWebhook(context, secret))
+            return Results.Unauthorized();
+
+        var ev = payload.Event;
+        if (ev is null || string.IsNullOrWhiteSpace(ev.Type))
+            return Results.UnprocessableEntity(new { code = "invalid_webhook" });
+
+        var type = ev.Type.Trim().ToUpperInvariant();
+        if (type == "TEST")
+            return Results.Ok(new { handled = false, type });
+
+        if (!Guid.TryParse(ev.AppUserId, out var ownerId))
+            return Results.UnprocessableEntity(new { code = "invalid_app_user_id" });
+
+        var pack = ResolvePacks(config).FirstOrDefault(p => string.Equals(p.ProductId, ev.ProductId, StringComparison.OrdinalIgnoreCase));
+        if (pack is null)
+            return Results.UnprocessableEntity(new { code = "unknown_product" });
+
+        var store = ev.Store?.Trim().ToUpperInvariant() switch
+        {
+            "PLAY_STORE" => "google_play",
+            "APP_STORE" => "app_store",
+            "STRIPE" => "stripe",
+            "TEST_STORE" => "test",
+            _ => null
+        };
+        if (store is null)
+            return Results.UnprocessableEntity(new { code = "unknown_store" });
+
+        var txId = !string.IsNullOrWhiteSpace(ev.TransactionId) ? ev.TransactionId.Trim() : ev.OriginalTransactionId?.Trim();
+        if (string.IsNullOrWhiteSpace(txId))
+            return Results.UnprocessableEntity(new { code = "missing_transaction_id" });
+
+        if (type is "INITIAL_PURCHASE" or "NON_RENEWING_PURCHASE" or "RENEWAL")
+        {
+            var opId = DeterministicGuid($"rc-buy:{store}:{txId}");
+            await using var cmd = db.CreateCommand("SELECT app.record_store_purchase($1,$2,$3,$4,$5)");
+            cmd.Parameters.AddWithValue(store);
+            cmd.Parameters.AddWithValue(txId);
+            cmd.Parameters.AddWithValue(ownerId);
+            cmd.Parameters.AddWithValue(opId);
+            cmd.Parameters.AddWithValue(pack.Amethyst);
+            var applied = await cmd.ExecuteScalarAsync(ct) is true;
+            return Results.Ok(new { handled = true, type, applied, credited = applied ? pack.Amethyst : 0 });
+        }
+
+        if (type is "CANCELLATION" or "REFUND")
+        {
+            var refundKey = !string.IsNullOrWhiteSpace(ev.Id) ? ev.Id.Trim() : $"refund:{txId}";
+            var opId = DeterministicGuid($"rc-refund:{store}:{txId}:{refundKey}");
+            await using var cmd = db.CreateCommand("SELECT applied,reversed,owed FROM app.record_store_refund($1,$2,$3,$4,$5)");
+            cmd.Parameters.AddWithValue(store);
+            cmd.Parameters.AddWithValue(txId);
+            cmd.Parameters.AddWithValue(refundKey);
+            cmd.Parameters.AddWithValue(opId);
+            cmd.Parameters.AddWithValue(pack.Amethyst);
+            await using var reader = await cmd.ExecuteReaderAsync(ct);
+            await reader.ReadAsync(ct);
+            return Results.Ok(new { handled = true, type, applied = reader.GetBoolean(0), reversed = reader.GetInt64(1), owed = reader.GetInt64(2) });
+        }
+
+        return Results.Ok(new { handled = false, type });
+    }
+
+    internal sealed record RevenueCatEnvelope(RevenueCatEvent? Event);
+    internal sealed record RevenueCatEvent(
+        string? Id,
+        string? Type,
+        [property: JsonPropertyName("app_user_id")] string? AppUserId,
+        [property: JsonPropertyName("product_id")] string? ProductId,
+        string? Store,
+        [property: JsonPropertyName("transaction_id")] string? TransactionId,
+        [property: JsonPropertyName("original_transaction_id")] string? OriginalTransactionId
+    );
+}
+
+internal sealed class ReadingsHub(NpgsqlDataSource db) : Hub
+{
+    public override async Task OnConnectedAsync()
+    {
+        var http = Context.GetHttpContext();
+        string? token = null;
+        if (http is not null)
+        {
+            var auth = http.Request.Headers.Authorization.ToString();
+            if (auth.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase))
+                token = auth[7..].Trim();
+            else if (http.Request.Query.TryGetValue("access_token", out var qs))
+                token = qs.ToString().Trim();
+        }
+        if (string.IsNullOrEmpty(token) || token.Length is < 32 or > 256)
+        {
+            Context.Abort();
+            return;
+        }
+
+        await using var cmd = db.CreateCommand(AuthSession.Query);
+        cmd.Parameters.AddWithValue(AuthSession.HashSecret(token));
+        var accountId = await cmd.ExecuteScalarAsync(Context.ConnectionAborted);
+        if (accountId is not Guid ownerId)
+        {
+            Context.Abort();
+            return;
+        }
+
+        Context.Items["ownerId"] = ownerId;
+        await Groups.AddToGroupAsync(Context.ConnectionId, GroupName(ownerId));
+        await base.OnConnectedAsync();
+    }
+
+    public static string GroupName(Guid ownerId) => $"owner:{ownerId:D}";
+}
+
+internal sealed class OutboxDispatcher(NpgsqlDataSource db, IHubContext<ReadingsHub> hub, ILogger<OutboxDispatcher> log) : BackgroundService
+{
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        while (!stoppingToken.IsCancellationRequested)
+        {
+            try
+            {
+                await DispatchBatch(stoppingToken);
+            }
+            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+            {
+                break;
+            }
+            catch (PostgresException) { }
+            catch (NpgsqlException) { }
+            catch (Exception ex)
+            {
+                log.LogWarning(ex, "Outbox bildirim dağıtımı geçici hata aldı.");
+            }
+            try { await Task.Delay(TimeSpan.FromSeconds(2), stoppingToken); }
+            catch (OperationCanceledException) { break; }
+        }
+    }
+
+    private async Task DispatchBatch(CancellationToken ct)
+    {
+        await using var cmd = db.CreateCommand("SELECT owner_id,reading_id,event FROM app.claim_due_outbox(25)");
+        await using var reader = await cmd.ExecuteReaderAsync(ct);
+        while (await reader.ReadAsync(ct))
+        {
+            if (reader.IsDBNull(0)) continue;
+            var ownerId = reader.GetGuid(0);
+            var readingId = reader.GetGuid(1);
+            var ev = reader.GetString(2);
+            await hub.Clients.Group(ReadingsHub.GroupName(ownerId)).SendAsync("reading_ready", new { readingId, eventType = ev }, ct);
+        }
+    }
+}

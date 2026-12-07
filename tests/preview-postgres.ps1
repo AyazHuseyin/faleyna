@@ -1,6 +1,12 @@
-# PowerShell 7, PostgreSQL 16+ ve .NET 10 kullanır. Ayrı bir süreçte çalıştırın.
+﻿# PowerShell 5.1/7, PostgreSQL 16+ ve .NET 10 kullanır. Ayrı bir süreçte çalıştırın.
 param([string]$PostgresBin = 'C:/Program Files/PostgreSQL/16/bin', [string]$AndroidEmulator, [switch]$SchemaTests)
 $ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName System.Net.Http
+function HttpStatus([string]$uri) {
+    $client = [Net.Http.HttpClient]::new()
+    try { return [int]$client.GetAsync($uri).GetAwaiter().GetResult().StatusCode }
+    finally { $client.Dispose() }
+}
 function FreePort {
     $listener = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 0)
     $listener.Start()
@@ -15,11 +21,15 @@ $data = Join-Path $work 'pgdata'
 $pwFile = Join-Path $work 'init-password'
 $pgctl = Join-Path $PostgresBin 'pg_ctl.exe'
 $psql = Join-Path $PostgresBin 'psql.exe'
-$env:PGPASSWORD = [Convert]::ToHexString([Security.Cryptography.RandomNumberGenerator]::GetBytes(24))
+$rngBytes = New-Object byte[] 24
+[Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($rngBytes)
+$env:PGPASSWORD = ([BitConverter]::ToString($rngBytes) -replace '-', '')
 $env:PGHOST = '127.0.0.1'
 $env:PGPORT = [string](FreePort)
 $env:PGDATABASE = 'postgres'
 $env:PGUSER = 'faleyna_test'
+$env:PGCLIENTENCODING = 'UTF8'
+$OutputEncoding = [Text.UTF8Encoding]::new($false)
 $started = $false
 $api = $null
 try {
@@ -37,6 +47,7 @@ try {
         return
     }
     $env:ConnectionStrings__Faleyna = "Host=127.0.0.1;Port=$env:PGPORT;Database=postgres;Username=$env:PGUSER;Password=$env:PGPASSWORD;Timeout=2"
+    $env:Billing__RevenueCatWebhookSecret = 'test-rc-webhook-secret'
     $env:ASPNETCORE_ENVIRONMENT = 'Development'
     $apiPort = if ($AndroidEmulator) { 5080 } else { FreePort }
     $env:ASPNETCORE_URLS = 'http://127.0.0.1:' + $apiPort
@@ -52,6 +63,17 @@ try {
     $url = "$env:ASPNETCORE_URLS/api/preview/intention"
     & (Join-Path $root 'db/migrate.ps1') -Psql $psql
     & (Join-Path $PSScriptRoot 'product-api.ps1') -Psql $psql -BaseUrl $env:ASPNETCORE_URLS
+    $apiLogPath = Join-Path $work 'api.log'
+    $logStream = [IO.FileStream]::new($apiLogPath, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::ReadWrite)
+    try {
+        $logReader = [IO.StreamReader]::new($logStream, [Text.Encoding]::UTF8)
+        try { $logText = $logReader.ReadToEnd() } finally { $logReader.Dispose() }
+    } finally {
+        $logStream.Dispose()
+    }
+    foreach($marker in @('owner@example.invalid','authuser@example.invalid','FaleynaSecret123!','NewSecret123!','LOG-CANARY-PRIVATE-DREAM',$env:PGPASSWORD)){
+        if($logText.Contains($marker)){throw 'Kişisel veri günlükte bulundu.'}
+    }
     $result = Invoke-RestMethod $url
     if ([string]::IsNullOrWhiteSpace($result.message)) { throw 'Niyet alınamadı.' }
     if ($api.HasExited) { throw 'Test API süreci beklenmedik şekilde kapandı.' }
@@ -62,11 +84,11 @@ try {
     }
     & $psql -X -v ON_ERROR_STOP=1 -c 'UPDATE preview.intentions SET enabled = false'
     CheckExit
-    if ((Invoke-WebRequest $url).StatusCode -ne 204) { throw 'Boş katalog durumu yanlış.' }
+    if ((HttpStatus $url) -ne 204) { throw 'Boş katalog durumu yanlış.' }
     & $pgctl -D $data -w stop
     CheckExit
     $started = $false
-    if ((Invoke-WebRequest $url -SkipHttpErrorCheck).StatusCode -ne 503) { throw 'DB kesintisi durumu yanlış.' }
+    if ((HttpStatus $url) -ne 503) { throw 'DB kesintisi durumu yanlış.' }
     'Başarılı: çift kurulum, içerik, boş katalog ve veritabanı kesintisi.'
 } finally {
     if ($api -and !$api.HasExited) { $api.Kill(); $api.WaitForExit() }

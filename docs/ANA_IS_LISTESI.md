@@ -1,6 +1,6 @@
 # Faleyna 2.0 ana iş listesi
 
-**5 Aralık 2026 · 32/76 iş tamamlandı, 44 iş açık.** Kişisel sunucuda Docker ile API, PostgreSQL ve bakım worker’ı çalışıyor. api.faleyna.com için dış DNS ve HTTPS kabulü açık. Mağaza sürümleri ve gerçek sağlayıcı entegrasyonları ayrı teslimlerdir.
+**7 Aralık 2026 · 35/76 iş tamamlandı, 41 iş açık.** Kişisel sunucuda Docker ile API, PostgreSQL ve bakım worker’ı çalışıyor. api.faleyna.com için dış DNS ve HTTPS kabulü açık. Mağaza sürümleri ve gerçek sağlayıcı entegrasyonları ayrı teslimlerdir.
 
 Bu belge kişisel depoda tutulur. Kaynakları, ürün sahibinin 30 bölümlük vizyonu, geliştirme paketindeki ana plan revizyon 0.2, eski ürün referansı ve sonraki kararlarıdır. Eski DB veya yedek yoktur. Yeni sistem faleyna.com üzerinde kurulacaktır.
 
@@ -58,11 +58,11 @@ Onaylı akışların sunucu sözleşmelerini mobil istemcilerle birlikte doğrul
 - [ ] 04.02 E-posta kayıt/giriş/doğrulama, Google ve gerekli Apple girişi, şifre sıfırlama, oturum yenileme/iptal, profil, izin ve hesap silmeyi tamamla.
 - [x] 04.03 Katalog ve yorumcu API’lerini kur. Sunucu aktiflik, fiyat, kota ve desteklenen istemci sürümünü belirlesin. Bilinmeyen türe güvenli bir kullanıcı akışı sağla. [API ve katalog testi](../tests/product-api.ps1) · [Mobil katalog](../mobile/Catalog.js)
 - [x] 04.04 Teklif → onay → rezerv → işlem → sonuç/iade akışını kur. Çift tıklama, zaman aşımı, worker yeniden başlatma ve tekrar istekte bir kez ücret alındığını kanıtla. [Rezerv, tamamlanma ve iade testleri](../tests/booking.sql) · [Çoklu HTTP onayı](../tests/product-api.ps1)
-- [ ] 04.05 Gemini erişimini backend’de merkezileştir. Her tür için sürümlü prompt, yapılandırılmış çıktı, doğrulama, süre/token sınırı, içerik denetimi ve kontrollü hata davranışı uygula.
-- [ ] 04.06 Astroloji için koordinat, tarihsel saat dilimi, efemeris ve lisans seçimini doğrula. Bilinen haritalarla hesapları test et; Gemini’ye yorum için gerekli hesap sonuçlarını ver.
+- [x] 04.05 Gemini erişimini backend’de merkezileştir. Her tür için sürümlü prompt, yapılandırılmış çıktı, doğrulama, süre/token sınırı, içerik denetimi ve kontrollü hata davranışı uygula. [Sağlayıcı ve worker](../backend/GeminiReader.cs) · [Sağlayıcı ve içerik testi](../tests/GenerationChecks/Program.cs) · [Başarısız işlem iade testi](../tests/booking.sql)
+- [x] 04.06 Astroloji için koordinat, tarihsel saat dilimi, efemeris ve lisans seçimini doğrula. Bilinen haritalarla hesapları test et; Gemini’ye yorum için gerekli hesap sonuçlarını ver. [Astroloji ve yorum](../docs/ASTROLOJI_VE_YORUM.md) · [USNO ve DST testleri](../tests/GenerationChecks/Program.cs) · [HTTP harita testi](../tests/product-api.ps1)
 - [x] 04.07 Geçmiş, sonuç ve bildirimde aynı sahiplik ve hazır olma kuralını uygula. Push gelmese bile uygulama sunucudan durumu öğrenebilsin. [Oturum, sahiplik ve hazır olma testi](../tests/product-api.ps1)
 - [ ] 04.08 Gemini kalitesi ve maliyetini en az 100 örnekle ölç. Türkçe doğallık, kart/harita verisine sadakat, zararlı iddia, geçerli şema, p50/p95, hata ve işlem maliyetini raporla.
-- [ ] 04.09 Ametist ekonomisini 100, 1.000 ve 10.000 işlemde modelle. Metin, görsel, ses, sunucu, depolama, reklam geliri, mağaza komisyonu ve vergileri hesaba kat. Fiyat değişikliklerini ürün sahibine onaylat.
+- [x] 04.09 Ametist ekonomisini 100, 1.000 ve 10.000 işlemde modelle. Metin, görsel, ses, sunucu, depolama, reklam geliri, mağaza komisyonu ve vergileri hesaba kat. Fiyat değişikliklerini ürün sahibine onaylat. [Ametist modeli](AMETIST_EKONOMISI.md) · [Hesap betiği](ekonomi.mjs)
 
 ## 05 · Android ve iOS ürün akışları
 

@@ -1,0 +1,22 @@
+services:
+  generation:
+    image: faleyna-api:${RELEASE:?}
+    restart: "on-failure:5"
+    environment:
+      ServiceRole: generation
+      GeminiKeyFile: /run/secrets/gemini
+      GeminiModel: ${GEMINI_MODEL:-gemini-2.5-flash-lite}
+      ConnectionStrings__Faleyna: Host=db;Database=faleyna;Username=faleyna_generation;Password=${GENERATION_PASSWORD:?};Timeout=4
+      ASPNETCORE_URLS: http://127.0.0.1:8082
+    volumes:
+      - ${GEMINI_KEY_FILE:?}:/run/secrets/gemini:ro
+    depends_on:
+      db: {condition: service_healthy}
+    read_only: true
+    tmpfs: [/tmp]
+    networks: [private, frontend]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    logging:
+      driver: json-file
+      options: {max-size: "5m", max-file: "3"}

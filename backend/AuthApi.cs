@@ -1,0 +1,378 @@
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using Npgsql;
+
+internal static class AuthSession
+{
+    public const string Query = """
+        SELECT account_id FROM app.session WHERE token_hash=$1 AND revoked_at IS NULL AND expires_at>now()
+        """;
+
+    public static byte[]? TokenHash(HttpContext context)
+    {
+        context.Response.Headers.CacheControl = "private, no-store";
+        var header = context.Request.Headers.Authorization.ToString();
+        if (!header.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase)) return null;
+        var token = header[7..];
+        return token.Length is >= 32 and <= 256 ? SHA256.HashData(Encoding.UTF8.GetBytes(token)) : null;
+    }
+
+    public static byte[] HashSecret(string raw) => SHA256.HashData(Encoding.UTF8.GetBytes(raw));
+
+    public static string NewSecret(int bytes = 32) =>
+        Convert.ToBase64String(RandomNumberGenerator.GetBytes(bytes)).TrimEnd('=').Replace('+', '-').Replace('/', '_');
+}
+
+internal static class PasswordHasher
+{
+    private const int Iterations = 120_000;
+    public static string Hash(string password)
+    {
+        var salt = RandomNumberGenerator.GetBytes(16);
+        var key = Rfc2898DeriveBytes.Pbkdf2(password, salt, Iterations, HashAlgorithmName.SHA256, 32);
+        return $"pbkdf2_sha256${Iterations}${Convert.ToBase64String(salt)}${Convert.ToBase64String(key)}";
+    }
+
+    public static bool Verify(string password, string? encoded)
+    {
+        if (string.IsNullOrEmpty(encoded)) return false;
+        var parts = encoded.Split('$');
+        if (parts.Length != 4 || parts[0] != "pbkdf2_sha256" || !int.TryParse(parts[1], out var iter) || iter < 100_000)
+            return false;
+        try
+        {
+            var salt = Convert.FromBase64String(parts[2]);
+            var expected = Convert.FromBase64String(parts[3]);
+            var actual = Rfc2898DeriveBytes.Pbkdf2(password, salt, iter, HashAlgorithmName.SHA256, expected.Length);
+            return CryptographicOperations.FixedTimeEquals(actual, expected);
+        }
+        catch (FormatException) { return false; }
+    }
+}
+
+internal static class OidcVerifier
+{
+    private static byte[] DecodeBase64Url(string input)
+    {
+        var s = input.Replace('-', '+').Replace('_', '/');
+        return Convert.FromBase64String(s.PadRight(s.Length + (4 - s.Length % 4) % 4, '='));
+    }
+
+    public static (string Subject, string Email)? Verify(string idToken, string provider, IConfiguration config)
+    {
+        var parts = idToken.Split('.');
+        if (parts.Length != 3) return null;
+        string? jwksJson = provider == "google" ? config["Auth:GoogleJwksJson"] : config["Auth:AppleJwksJson"];
+        string? expectedAud = provider == "google" ? config["Auth:GoogleClientId"] : config["Auth:AppleBundleId"];
+        if (string.IsNullOrWhiteSpace(jwksJson) || string.IsNullOrWhiteSpace(expectedAud)) return null;
+
+        try
+        {
+            using var headerDoc = JsonDocument.Parse(DecodeBase64Url(parts[0]));
+            using var payloadDoc = JsonDocument.Parse(DecodeBase64Url(parts[1]));
+            var alg = headerDoc.RootElement.TryGetProperty("alg", out var a) ? a.GetString() : null;
+            var kid = headerDoc.RootElement.TryGetProperty("kid", out var k) ? k.GetString() : null;
+            if (alg != "RS256" || string.IsNullOrEmpty(kid)) return null;
+
+            using var jwksDoc = JsonDocument.Parse(jwksJson);
+            if (!jwksDoc.RootElement.TryGetProperty("keys", out var keys)) return null;
+            JsonElement? match = null;
+            foreach (var key in keys.EnumerateArray())
+                if (key.TryGetProperty("kid", out var kProp) && kProp.GetString() == kid) { match = key; break; }
+            if (match is null || match.Value.GetProperty("kty").GetString() != "RSA") return null;
+
+            using var rsa = RSA.Create();
+            rsa.ImportParameters(new RSAParameters
+            {
+                Modulus = DecodeBase64Url(match.Value.GetProperty("n").GetString()!),
+                Exponent = DecodeBase64Url(match.Value.GetProperty("e").GetString()!)
+            });
+            var signed = Encoding.ASCII.GetBytes($"{parts[0]}.{parts[1]}");
+            var sig = DecodeBase64Url(parts[2]);
+            if (!rsa.VerifyData(signed, sig, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1)) return null;
+
+            var p = payloadDoc.RootElement;
+            var iss = p.TryGetProperty("iss", out var issProp) ? issProp.GetString() : null;
+            var validIss = provider == "google"
+                ? iss is "https://accounts.google.com" or "accounts.google.com"
+                : iss == "https://appleid.apple.com";
+            if (!validIss) return null;
+
+            var aud = p.TryGetProperty("aud", out var audProp) ? audProp.GetString() : null;
+            if (aud != expectedAud) return null;
+            if (!p.TryGetProperty("exp", out var expProp) || DateTimeOffset.FromUnixTimeSeconds(expProp.GetInt64()) <= DateTimeOffset.UtcNow)
+                return null;
+            if (p.TryGetProperty("email_verified", out var ev) && ev.ValueKind == JsonValueKind.False) return null;
+
+            var sub = p.TryGetProperty("sub", out var subProp) ? subProp.GetString() : null;
+            var email = p.TryGetProperty("email", out var mailProp) ? mailProp.GetString() : null;
+            if (string.IsNullOrWhiteSpace(sub) || string.IsNullOrWhiteSpace(email)) return null;
+            return (sub, email);
+        }
+        catch (Exception e) when (e is FormatException or JsonException or CryptographicException or KeyNotFoundException)
+        {
+            return null;
+        }
+    }
+}
+
+internal static class AuthApi
+{
+    private static readonly TimeSpan SessionTtl = TimeSpan.FromHours(12);
+    private static readonly TimeSpan RefreshTtl = TimeSpan.FromDays(30);
+    private static readonly TimeSpan CodeTtl = TimeSpan.FromMinutes(15);
+
+    internal sealed record RegisterInput(string Email, string Password, string? DisplayName, string[] Policies);
+    internal sealed record VerifyInput(string Email, string Code);
+    internal sealed record EmailOnlyInput(string Email);
+    internal sealed record LoginInput(string Email, string Password);
+    internal sealed record OAuthInput(string Provider, string IdToken, string? DisplayName, string[]? Policies);
+    internal sealed record RefreshInput(string RefreshToken);
+    internal sealed record ResetInput(string Email, string Code, string NewPassword);
+    internal sealed record UpdateProfileInput(string? DisplayName);
+    internal sealed record ConsentInput(string Code, int Version, bool Granted);
+    internal sealed record SupportInput(string Subject, string Message);
+    internal sealed record DeviceInput(Guid DeviceId, string Platform, string? PushToken);
+
+    public static void MapAuthApi(this WebApplication app)
+    {
+        var api = app.MapGroup("/api/v1");
+        api.MapPost("/auth/register", Register);
+        api.MapPost("/auth/verify-email", VerifyEmail);
+        api.MapPost("/auth/resend-verification", ResendVerification);
+        api.MapPost("/auth/login", Login);
+        api.MapPost("/auth/oauth", OAuth);
+        api.MapPost("/auth/refresh", Refresh);
+        api.MapPost("/auth/logout", Logout);
+        api.MapPost("/auth/forgot-password", ForgotPassword);
+        api.MapPost("/auth/reset-password", ResetPassword);
+        api.MapGet("/profile", GetProfile);
+        api.MapPatch("/profile", UpdateProfile);
+        api.MapPost("/profile/consents", SetConsent);
+        api.MapDelete("/profile", DeleteProfile);
+        api.MapPost("/support", CreateSupport);
+        api.MapPost("/devices", UpsertDevice);
+    }
+
+    private static async Task<object> IssueSession(Guid accountId, NpgsqlDataSource db, CancellationToken ct)
+    {
+        var access = AuthSession.NewSecret();
+        var refresh = AuthSession.NewSecret(40);
+        await using var cmd = db.CreateCommand("SELECT app.create_session($1,$2,$3,$4,$5)");
+        cmd.Parameters.AddWithValue(accountId);
+        cmd.Parameters.AddWithValue(AuthSession.HashSecret(access));
+        cmd.Parameters.AddWithValue(AuthSession.HashSecret(refresh));
+        cmd.Parameters.AddWithValue(SessionTtl);
+        cmd.Parameters.AddWithValue(RefreshTtl);
+        await cmd.ExecuteNonQueryAsync(ct);
+        return new { accessToken = access, refreshToken = refresh, expiresAt = DateTimeOffset.UtcNow.Add(SessionTtl) };
+    }
+
+    private static async Task<IResult> Register(RegisterInput input, NpgsqlDataSource db, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(input.Email) || input.Email.Length > 254 ||
+            input.Password is not { Length: >= 8 and <= 128 } || input.DisplayName?.Length > 100)
+            return Results.BadRequest(new { code = "invalid_input" });
+        var code = RandomNumberGenerator.GetInt32(100_000, 1_000_000).ToString();
+        await using var cmd = db.CreateCommand("SELECT app.register_email($1,$2,$3,$4,$5,$6)");
+        cmd.Parameters.AddWithValue(input.Email);
+        cmd.Parameters.AddWithValue(PasswordHasher.Hash(input.Password));
+        cmd.Parameters.AddWithValue((object?)input.DisplayName ?? DBNull.Value);
+        cmd.Parameters.AddWithValue(input.Policies ?? Array.Empty<string>());
+        cmd.Parameters.AddWithValue(AuthSession.HashSecret(code));
+        cmd.Parameters.AddWithValue(CodeTtl);
+        var accountId = (Guid)(await cmd.ExecuteScalarAsync(ct))!;
+        return Results.Created($"/api/v1/profile", new { accountId, verificationRequired = true });
+    }
+
+    private static async Task<IResult> VerifyEmail(VerifyInput input, NpgsqlDataSource db, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(input.Email) || string.IsNullOrWhiteSpace(input.Code))
+            return Results.BadRequest(new { code = "invalid_input" });
+        await using var cmd = db.CreateCommand("SELECT app.consume_auth_code($1,'verify_email',$2,NULL)");
+        cmd.Parameters.AddWithValue(input.Email);
+        cmd.Parameters.AddWithValue(AuthSession.HashSecret(input.Code.Trim()));
+        var ok = await cmd.ExecuteScalarAsync(ct) is true;
+        return ok ? Results.NoContent() : Results.BadRequest(new { code = "invalid_or_expired_code" });
+    }
+
+    private static async Task<IResult> ResendVerification(EmailOnlyInput input, NpgsqlDataSource db, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(input.Email)) return Results.BadRequest();
+        var code = RandomNumberGenerator.GetInt32(100_000, 1_000_000).ToString();
+        await using var cmd = db.CreateCommand("SELECT app.create_auth_code($1,'verify_email',$2,$3)");
+        cmd.Parameters.AddWithValue(input.Email);
+        cmd.Parameters.AddWithValue(AuthSession.HashSecret(code));
+        cmd.Parameters.AddWithValue(CodeTtl);
+        await cmd.ExecuteScalarAsync(ct);
+        return Results.NoContent();
+    }
+
+    private static async Task<IResult> Login(LoginInput input, NpgsqlDataSource db, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(input.Email) || string.IsNullOrEmpty(input.Password))
+            return Results.BadRequest();
+        await using var cmd = db.CreateCommand("SELECT account_id,password_hash,email_verified_at FROM app.login_email($1)");
+        cmd.Parameters.AddWithValue(input.Email);
+        await using var reader = await cmd.ExecuteReaderAsync(ct);
+        if (!await reader.ReadAsync(ct)) return Results.Unauthorized();
+        var id = reader.GetGuid(0);
+        var hash = reader.IsDBNull(1) ? null : reader.GetString(1);
+        var verified = !reader.IsDBNull(2);
+        if (!PasswordHasher.Verify(input.Password, hash)) return Results.Unauthorized();
+        if (!verified) return Results.Json(new { code = "email_not_verified" }, statusCode: 403);
+        return Results.Ok(await IssueSession(id, db, ct));
+    }
+
+    private static async Task<IResult> OAuth(OAuthInput input, IConfiguration config, NpgsqlDataSource db, CancellationToken ct)
+    {
+        if (input.Provider is not ("google" or "apple") || string.IsNullOrWhiteSpace(input.IdToken))
+            return Results.BadRequest();
+        var claims = OidcVerifier.Verify(input.IdToken, input.Provider, config);
+        if (claims is null) return Results.Unauthorized();
+        await using var cmd = db.CreateCommand("SELECT account_id FROM app.oauth_login($1,$2,$3,$4,$5)");
+        cmd.Parameters.AddWithValue(input.Provider);
+        cmd.Parameters.AddWithValue(claims.Value.Subject);
+        cmd.Parameters.AddWithValue(claims.Value.Email);
+        cmd.Parameters.AddWithValue((object?)input.DisplayName ?? DBNull.Value);
+        cmd.Parameters.AddWithValue(input.Policies ?? Array.Empty<string>());
+        var id = (Guid)(await cmd.ExecuteScalarAsync(ct))!;
+        return Results.Ok(await IssueSession(id, db, ct));
+    }
+
+    private static async Task<IResult> Refresh(RefreshInput input, NpgsqlDataSource db, CancellationToken ct)
+    {
+        if (input.RefreshToken is not { Length: >= 32 and <= 256 }) return Results.Unauthorized();
+        var nextAccess = AuthSession.NewSecret();
+        var nextRefresh = AuthSession.NewSecret(40);
+        await using var cmd = db.CreateCommand("SELECT app.refresh_session($1,$2,$3,$4,$5)");
+        cmd.Parameters.AddWithValue(AuthSession.HashSecret(input.RefreshToken));
+        cmd.Parameters.AddWithValue(AuthSession.HashSecret(nextAccess));
+        cmd.Parameters.AddWithValue(AuthSession.HashSecret(nextRefresh));
+        cmd.Parameters.AddWithValue(SessionTtl);
+        cmd.Parameters.AddWithValue(RefreshTtl);
+        var result = await cmd.ExecuteScalarAsync(ct);
+        if (result is not Guid) return Results.Unauthorized();
+        return Results.Ok(new { accessToken = nextAccess, refreshToken = nextRefresh, expiresAt = DateTimeOffset.UtcNow.Add(SessionTtl) });
+    }
+
+    private static async Task<IResult> Logout(HttpContext context, NpgsqlDataSource db, CancellationToken ct)
+    {
+        var token = AuthSession.TokenHash(context);
+        if (token is null) return Results.Unauthorized();
+        await using var cmd = db.CreateCommand("SELECT app.revoke_session($1)");
+        cmd.Parameters.AddWithValue(token);
+        return await cmd.ExecuteScalarAsync(ct) is true ? Results.NoContent() : Results.Unauthorized();
+    }
+
+    private static async Task<IResult> ForgotPassword(EmailOnlyInput input, NpgsqlDataSource db, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(input.Email)) return Results.BadRequest();
+        var code = RandomNumberGenerator.GetInt32(100_000, 1_000_000).ToString();
+        await using var cmd = db.CreateCommand("SELECT app.create_auth_code($1,'password_reset',$2,$3)");
+        cmd.Parameters.AddWithValue(input.Email);
+        cmd.Parameters.AddWithValue(AuthSession.HashSecret(code));
+        cmd.Parameters.AddWithValue(CodeTtl);
+        await cmd.ExecuteScalarAsync(ct);
+        return Results.NoContent();
+    }
+
+    private static async Task<IResult> ResetPassword(ResetInput input, NpgsqlDataSource db, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(input.Email) || string.IsNullOrWhiteSpace(input.Code) ||
+            input.NewPassword is not { Length: >= 8 and <= 128 })
+            return Results.BadRequest(new { code = "invalid_input" });
+        await using var cmd = db.CreateCommand("SELECT app.consume_auth_code($1,'password_reset',$2,$3)");
+        cmd.Parameters.AddWithValue(input.Email);
+        cmd.Parameters.AddWithValue(AuthSession.HashSecret(input.Code.Trim()));
+        cmd.Parameters.AddWithValue(PasswordHasher.Hash(input.NewPassword));
+        return await cmd.ExecuteScalarAsync(ct) is true
+            ? Results.NoContent()
+            : Results.BadRequest(new { code = "invalid_or_expired_code" });
+    }
+
+    private static async Task<IResult> GetProfile(HttpContext context, NpgsqlDataSource db, CancellationToken ct)
+    {
+        var token = AuthSession.TokenHash(context);
+        if (token is null) return Results.Unauthorized();
+        await using var cmd = db.CreateCommand($"""
+            SELECT p.email,p.display_name,p.email_verified,p.available,p.held,p.consents
+            FROM ({AuthSession.Query}) s CROSS JOIN LATERAL app.get_profile(s.account_id) p
+            """);
+        cmd.Parameters.AddWithValue(token);
+        await using var reader = await cmd.ExecuteReaderAsync(ct);
+        if (!await reader.ReadAsync(ct)) return Results.Unauthorized();
+        return Results.Ok(new
+        {
+            email = reader.GetString(0),
+            displayName = reader.IsDBNull(1) ? null : reader.GetString(1),
+            emailVerified = reader.GetBoolean(2),
+            wallet = new { available = reader.GetInt64(3), held = reader.GetInt64(4) },
+            consents = reader.GetFieldValue<string[]>(5)
+        });
+    }
+
+    private static async Task<IResult> UpdateProfile(UpdateProfileInput input, HttpContext context, NpgsqlDataSource db, CancellationToken ct)
+    {
+        var token = AuthSession.TokenHash(context);
+        if (token is null) return Results.Unauthorized();
+        if (input.DisplayName?.Length > 100) return Results.BadRequest();
+        await using var cmd = db.CreateCommand($"SELECT app.update_profile(s.account_id,$2) FROM ({AuthSession.Query}) s");
+        cmd.Parameters.AddWithValue(token);
+        cmd.Parameters.AddWithValue((object?)input.DisplayName ?? DBNull.Value);
+        return await cmd.ExecuteScalarAsync(ct) is true ? Results.NoContent() : Results.Unauthorized();
+    }
+
+    private static async Task<IResult> SetConsent(ConsentInput input, HttpContext context, NpgsqlDataSource db, CancellationToken ct)
+    {
+        var token = AuthSession.TokenHash(context);
+        if (token is null) return Results.Unauthorized();
+        if (string.IsNullOrWhiteSpace(input.Code) || input.Version < 1) return Results.BadRequest();
+        await using var cmd = db.CreateCommand($"SELECT app.set_consent(s.account_id,$2,$3,$4) FROM ({AuthSession.Query}) s");
+        cmd.Parameters.AddWithValue(token);
+        cmd.Parameters.AddWithValue(input.Code);
+        cmd.Parameters.AddWithValue(input.Version);
+        cmd.Parameters.AddWithValue(input.Granted);
+        var res = await cmd.ExecuteScalarAsync(ct);
+        if (res is null) return Results.Unauthorized();
+        return res is true ? Results.NoContent() : Results.NotFound();
+    }
+
+    private static async Task<IResult> DeleteProfile(HttpContext context, NpgsqlDataSource db, CancellationToken ct)
+    {
+        var token = AuthSession.TokenHash(context);
+        if (token is null) return Results.Unauthorized();
+        await using var cmd = db.CreateCommand($"SELECT app.delete_account(s.account_id) FROM ({AuthSession.Query}) s");
+        cmd.Parameters.AddWithValue(token);
+        return await cmd.ExecuteScalarAsync(ct) is true ? Results.NoContent() : Results.Unauthorized();
+    }
+
+    private static async Task<IResult> CreateSupport(SupportInput input, HttpContext context, NpgsqlDataSource db, CancellationToken ct)
+    {
+        var token = AuthSession.TokenHash(context);
+        await using var cmd = token is null
+            ? db.CreateCommand("SELECT app.create_support_ticket(NULL,$1,$2)")
+            : db.CreateCommand($"SELECT app.create_support_ticket((SELECT account_id FROM ({AuthSession.Query}) s),$2,$3)");
+        if (token is not null) cmd.Parameters.AddWithValue(token);
+        cmd.Parameters.AddWithValue(input.Subject ?? "");
+        cmd.Parameters.AddWithValue(input.Message ?? "");
+        var ticketId = (Guid)(await cmd.ExecuteScalarAsync(ct))!;
+        return Results.Created($"/api/v1/support/{ticketId}", new { ticketId });
+    }
+
+    private static async Task<IResult> UpsertDevice(DeviceInput input, HttpContext context, NpgsqlDataSource db, CancellationToken ct)
+    {
+        var token = AuthSession.TokenHash(context);
+        if (token is null) return Results.Unauthorized();
+        if (input.DeviceId == Guid.Empty || input.Platform is not ("android" or "ios") || input.PushToken?.Length > 512)
+            return Results.BadRequest();
+        await using var cmd = db.CreateCommand($"SELECT app.upsert_device(s.account_id,$2,$3,$4) FROM ({AuthSession.Query}) s");
+        cmd.Parameters.AddWithValue(token);
+        cmd.Parameters.AddWithValue(input.DeviceId);
+        cmd.Parameters.AddWithValue(input.Platform);
+        cmd.Parameters.AddWithValue((object?)input.PushToken ?? DBNull.Value);
+        var ok = await cmd.ExecuteScalarAsync(ct) is true;
+        return ok ? Results.NoContent() : Results.Unauthorized();
+    }
+}
