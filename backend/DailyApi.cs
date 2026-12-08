@@ -20,16 +20,22 @@ internal static class DailyApi
             if (kind == "intention")
             {
                 var actorKey = await ResolveIntentionActorKey(context, db, ct);
-                await using var quotaCmd = db.CreateCommand(
-                    "SELECT allowed, used_count, remaining, day, expires_at FROM app.consume_daily_intention_quota($1, now(), 5)");
-                quotaCmd.Parameters.AddWithValue(actorKey);
-                await using var qReader = await quotaCmd.ExecuteReaderAsync(ct);
-                if (!await qReader.ReadAsync(ct)) return Results.StatusCode(500);
+                bool allowed;
+                int remaining;
+                DateOnly day;
+                DateTime expiresAt;
+                await using (var quotaCmd = db.CreateCommand(
+                    "SELECT allowed, used_count, remaining, draw_day, expires_at FROM app.consume_daily_intention_quota($1, now(), 5)"))
+                {
+                    quotaCmd.Parameters.AddWithValue(actorKey);
+                    await using var qReader = await quotaCmd.ExecuteReaderAsync(ct);
+                    if (!await qReader.ReadAsync(ct)) return Results.StatusCode(500);
 
-                var allowed = qReader.GetBoolean(0);
-                var remaining = qReader.GetInt32(2);
-                var day = qReader.GetFieldValue<DateOnly>(3);
-                var expiresAt = qReader.GetDateTime(4);
+                    allowed = qReader.GetBoolean(0);
+                    remaining = qReader.GetInt32(2);
+                    day = qReader.GetFieldValue<DateOnly>(3);
+                    expiresAt = qReader.GetDateTime(4);
+                }
 
                 if (!allowed)
                 {
