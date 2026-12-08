@@ -15,14 +15,35 @@ var connection = builder.Configuration.GetConnectionString("Faleyna")
 builder.Services.AddSingleton(_ => NpgsqlDataSource.Create(connection));
 if (builder.Configuration["ServiceRole"] == "generation")
 {
-    var path=builder.Configuration["GeminiKeyFile"] ?? throw new InvalidOperationException("Gemini anahtar dosyası gerekli.");
-    var secret=File.ReadAllText(path).Trim();
-    if(secret.Length==0) throw new InvalidOperationException("Gemini anahtarı boş.");
-    builder.Services.AddSingleton(new HttpClient(new HttpClientHandler{AllowAutoRedirect=false}) {MaxResponseContentBufferSize=65536});
-    builder.Services.AddSingleton(s=>new GeminiReader(s.GetRequiredService<HttpClient>(),secret,
-        builder.Configuration["GeminiModel"] ?? "gemini-2.5-flash"));
+    static string? ReadOptionalSecret(string? path)
+    {
+        if (string.IsNullOrWhiteSpace(path) || !File.Exists(path)) return null;
+        var val = File.ReadAllText(path).Trim();
+        return val.Length == 0 ? null : val;
+    }
+
+    var anthropicSecret = ReadOptionalSecret(builder.Configuration["AnthropicKeyFile"] ?? "/run/secrets/anthropic.key");
+    var geminiSecret = ReadOptionalSecret(builder.Configuration["GeminiKeyFile"] ?? "/run/secrets/gemini.key");
+    if (anthropicSecret is null && geminiSecret is null)
+        throw new InvalidOperationException("En az bir yapay zeka anahtar dosyası gerekli (AnthropicKeyFile veya GeminiKeyFile).");
+
+    var httpClient = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false }) { MaxResponseContentBufferSize = 262144 };
+    builder.Services.AddSingleton(httpClient);
+    var routing = new ReadingRoutingConfig(
+        PrimaryProvider: builder.Configuration["AI:Provider"] ?? "auto",
+        CoffeeFreeModel: builder.Configuration["AI:Models:CoffeeFree"] ?? "claude-haiku-5-5",
+        CoffeePaidModel: builder.Configuration["AI:Models:CoffeePaid"] ?? "claude-sonnet-5-5",
+        DreamModel: builder.Configuration["AI:Models:Dream"] ?? "claude-haiku-5-5",
+        TarotModel: builder.Configuration["AI:Models:Tarot"] ?? "claude-sonnet-5-5",
+        AstroStandardModel: builder.Configuration["AI:Models:AstroStandard"] ?? "claude-sonnet-5-5",
+        AstroDeepModel: builder.Configuration["AI:Models:AstroDeep"] ?? "claude-sonnet-5-5",
+        FallbackModel: builder.Configuration["AI:FallbackModel"] ?? builder.Configuration["GeminiModel"] ?? "gemini-3.8-flash");
+
+    var claudeReader = anthropicSecret is null ? null : new ClaudeReader(httpClient, anthropicSecret, routing.CoffeePaidModel);
+    var geminiReader = geminiSecret is null ? null : new GeminiReader(httpClient, geminiSecret, routing.FallbackModel);
+    builder.Services.AddSingleton(s => new ReadingRouter(claudeReader, geminiReader, routing, s.GetService<ILogger<ReadingRouter>>()));
     builder.Services.AddHostedService<GenerationWorker>();
-    using var generation=builder.Build();
+    using var generation = builder.Build();
     await ((IHost)generation).RunAsync();
     return;
 }
@@ -93,7 +114,7 @@ if (app.Environment.IsDevelopment())
 app.MapGet("/health/live", () => Results.Ok());
 app.MapGet("/health/ready", async (NpgsqlDataSource db, CancellationToken ct) =>
 {
-    await using var query = db.CreateCommand("SELECT EXISTS(SELECT FROM app.migration WHERE version=16)");
+    await using var query = db.CreateCommand("SELECT EXISTS(SELECT FROM app.migration WHERE version=17)");
     return await query.ExecuteScalarAsync(ct) is true ? Results.Ok() : Results.StatusCode(503);
 });
 app.Run();

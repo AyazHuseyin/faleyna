@@ -171,7 +171,7 @@ class FaleynaMediaModule(reactContext: ReactApplicationContext) : ReactContextBa
 
             var sample = 1
             val maxEdge = max(bounds.outWidth, bounds.outHeight)
-            while (maxEdge / sample > 1600) sample *= 2
+            while (maxEdge / sample > 1280) sample *= 2
 
             val decodeOpts = BitmapFactory.Options().apply { inSampleSize = sample }
             val decoded = resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, decodeOpts) }
@@ -187,18 +187,18 @@ class FaleynaMediaModule(reactContext: ReactApplicationContext) : ReactContextBa
             val oriented = applyExifOrientation(decoded, orientation)
             if (oriented !== decoded) decoded.recycle()
 
-            val scaled = scaleDownIfNeeded(oriented, 1600)
+            val scaled = scaleDownIfNeeded(oriented, 1280)
             if (scaled !== oriented) oriented.recycle()
 
             val fileName = "${UUID.randomUUID()}.jpg"
             val outFile = File(reactApplicationContext.cacheDir, fileName)
-            var quality = 85
+            var quality = 88
             do {
                 FileOutputStream(outFile).use { out ->
                     scaled.compress(Bitmap.CompressFormat.JPEG, quality, out)
                 }
-                quality -= 13
-            } while (outFile.length() > 2_000_000 && quality >= 50)
+                quality -= 10
+            } while (outFile.length() > 2_000_000 && quality >= 68)
 
             scaled.recycle()
 

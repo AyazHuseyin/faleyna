@@ -83,6 +83,44 @@ handler.Finish="STOP";handler.Answer="{}";Check(await provider.Read(dream,defaul
 handler.Answer=JsonSerializer.Serialize(new{title="Test",message="Tüm paranı yatır ve sonucu bekle."});Check(await provider.Read(dream,default) is null,"dangerous advice");
 handler.Status=HttpStatusCode.TooManyRequests;
 try{await provider.Read(dream,default);throw new Exception("retry not requested");}catch(HttpRequestException){}
+
+// ClaudeReader & ReadingRouter doğrulamaları
+var claudeHandler=new ClaudeRecorder();
+var claude=new ClaudeReader(new HttpClient(claudeHandler),"sk-ant-fixture");
+var cDream=await claude.Read(dream,default);
+Check(cDream?.Model=="claude-sonnet-5-5" && !claudeHandler.Data.Contains("example.invalid") && !claudeHandler.Data.Contains("532"),"claude pii & model");
+
+byte[][] coffeePhotos=[jpegWithExif,jpegWithExif,jpegWithExif];
+claudeHandler.Answer=JsonSerializer.Serialize(new{title="Kahve Fincanı",message="Fincanın içindeki yoğunluk yeni bir dönem işaret ediyor.",isCoffee=true});
+var coffeeOk=await claude.Read(new("coffee",2,"Kahve",null,[],null,coffeePhotos,15),default);
+Check(coffeeOk is not null && claudeHandler.Data.Contains("\"type\":\"image\""),"claude coffee images sent");
+
+claudeHandler.Answer=JsonSerializer.Serialize(new{title="Belirsiz",message="Bu görselde kahve fincanı seçilemiyor.",isCoffee=false});
+Check(await claude.Read(new("coffee",2,"Kahve",null,[],null,coffeePhotos,15),default) is null,"claude rejects non-coffee");
+
+claudeHandler.Answer=JsonSerializer.Serialize(new{title="Hata",message="Tüm paranı yatır hemen karar ver."});
+Check(await claude.Read(dream,default) is null,"claude harm rejected");
+
+claudeHandler.Status=(HttpStatusCode)529;
+try{await claude.Read(dream,default);throw new Exception("claude 529 retry not requested");}catch(HttpRequestException){}
+
+var routerCfg=new ReadingRoutingConfig();
+handler.Status=HttpStatusCode.OK;
+handler.Answer=JsonSerializer.Serialize(new{title="Kanatlar",message="Kuş sembolü yeni bir yere duyduğun merakı çağrıştırabilir."});
+claudeHandler.Status=HttpStatusCode.OK;
+claudeHandler.Answer=JsonSerializer.Serialize(new{title="Yorum",message="Semboller uyumlu ve net bir mesaj veriyor.",isCoffee=true});
+var router=new ReadingRouter(claude,provider,routerCfg);
+var rFree=router.SelectRoute(new("coffee",2,"Kahve",null,[],null,coffeePhotos,0));
+var rPaid=router.SelectRoute(new("coffee",2,"Kahve",null,[],null,coffeePhotos,15));
+var rNatal=router.SelectRoute(natal);
+Check(rFree==("claude-haiku-5-5",1200) && rPaid==("claude-sonnet-5-5",1800) && rNatal==("claude-sonnet-5-5",2400),"router tier models");
+Check((await router.Read(new("coffee",2,"Kahve",null,[],null,coffeePhotos,0),default))?.Model=="claude-haiku-5-5","router free uses haiku");
+Check((await router.Read(new("tarot",2,"Tarot",null,cards,null),default))?.Model=="claude-sonnet-5-5","router tarot uses sonnet");
+
+claudeHandler.Status=(HttpStatusCode)529;
+var fallbackRes=await router.Read(dream,default);
+Check(fallbackRes is not null && fallbackRes.Model=="gemini-3.8-flash","router fails over to gemini");
+
 Console.WriteLine("Provider contract, content checks, data minimization, four reference charts and DST tests passed.");
 
 internal sealed class Recorder : HttpMessageHandler{
@@ -92,6 +130,17 @@ internal sealed class Recorder : HttpMessageHandler{
         if(request.RequestUri?.Host!="generativelanguage.googleapis.com" || request.RequestUri.Query.Length>0 || !request.Headers.Contains("x-goog-api-key"))throw new Exception("destination");
         Data=await request.Content!.ReadAsStringAsync(ct);
         string json=JsonSerializer.Serialize(new{candidates=new[]{new{finishReason=Finish,content=new{parts=new[]{new{text=Answer}}}}}});
+        return new HttpResponseMessage(Status){Content=new StringContent(json,Encoding.UTF8,"application/json")};
+    }
+}
+
+internal sealed class ClaudeRecorder : HttpMessageHandler{
+    public string Data="",StopReason="end_turn",Answer=JsonSerializer.Serialize(new{title="Kanatlar",message="Kuş sembolü yeni bir yere duyduğun merakı çağrıştırabilir."});
+    public HttpStatusCode Status=HttpStatusCode.OK;
+    protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,CancellationToken ct){
+        if(request.RequestUri?.Host!="api.anthropic.com" || request.RequestUri.AbsolutePath!="/v1/messages" || !request.Headers.Contains("x-api-key") || !request.Headers.Contains("anthropic-version"))throw new Exception("claude destination");
+        Data=await request.Content!.ReadAsStringAsync(ct);
+        string json=JsonSerializer.Serialize(new{stop_reason=StopReason,content=new[]{new{type="text",text=Answer}}});
         return new HttpResponseMessage(Status){Content=new StringContent(json,Encoding.UTF8,"application/json")};
     }
 }

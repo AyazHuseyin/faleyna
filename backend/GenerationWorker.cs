@@ -1,7 +1,7 @@
 using Npgsql;
 using System.Text.Json;
 
-internal sealed class GenerationWorker(NpgsqlDataSource db,GeminiReader provider,ILogger<GenerationWorker> log) : BackgroundService
+internal sealed class GenerationWorker(NpgsqlDataSource db, ReadingRouter provider, ILogger<GenerationWorker> log) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken ct)
     {
@@ -24,11 +24,19 @@ internal sealed class GenerationWorker(NpgsqlDataSource db,GeminiReader provider
             job=row.GetGuid(0);token=row.GetGuid(1);
         }
         ReadingMaterial? input=null;
-        await using(var query=db.CreateCommand("SELECT kind,version,template,note,cards,chart::text FROM app.generation_input($1,$2)")){
+        await using(var query=db.CreateCommand("SELECT kind,advisor,quote_amount,version,template,note,cards,chart::text FROM app.generation_job_context($1,$2)")){
             query.Parameters.AddWithValue(job);query.Parameters.AddWithValue(token);
             await using var row=await query.ExecuteReaderAsync(ct);
-            if(await row.ReadAsync(ct))input=new(row.GetString(0),row.GetInt32(1),row.GetString(2),row.IsDBNull(3)?null:row.GetString(3),
-                row.GetFieldValue<string[]>(4),row.IsDBNull(5)?null:JsonSerializer.Deserialize<JsonElement>(row.GetString(5)));
+            if(await row.ReadAsync(ct))input=new(
+                row.GetString(0),
+                row.GetInt32(3),
+                row.GetString(4),
+                row.IsDBNull(5)?null:row.GetString(5),
+                row.GetFieldValue<string[]>(6),
+                row.IsDBNull(7)?null:JsonSerializer.Deserialize<JsonElement>(row.GetString(7)),
+                null,
+                row.GetInt64(2),
+                row.IsDBNull(1)?null:row.GetString(1));
         }
         if(input?.Kind=="coffee"){
             await using var query=db.CreateCommand("SELECT * FROM app.generation_photos($1,$2)");

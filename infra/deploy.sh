@@ -51,7 +51,7 @@ done
   printf "CREATE ROLE faleyna_generation LOGIN PASSWORD '%s';\n" "$GENERATION_PASSWORD"
   printf '\\endif\n'
   echo 'GRANT USAGE ON SCHEMA app TO faleyna_generation;'
-  echo 'GRANT EXECUTE ON FUNCTION app.claim_generation(),app.generation_input(uuid,uuid),app.generation_photos(uuid,uuid),app.finish_generation(uuid,uuid,jsonb) TO faleyna_generation;'
+  echo 'GRANT EXECUTE ON FUNCTION app.claim_generation(),app.generation_input(uuid,uuid),app.generation_job_context(uuid,uuid),app.generation_photos(uuid,uuid),app.finish_generation(uuid,uuid,jsonb) TO faleyna_generation;'
   echo 'GRANT EXECUTE ON FUNCTION app.confirm_chart(uuid,uuid,uuid,jsonb),app.confirm_coffee(uuid,uuid,uuid,text,bytea,bytea,bytea) TO faleyna_api;'
   echo 'GRANT EXECUTE ON FUNCTION app.daily_message(text,text,timestamptz),app.draw_daily_card(uuid,timestamptz) TO faleyna_api;'
   echo 'GRANT EXECUTE ON FUNCTION app.make_quote(uuid,text,text),app.confirm_input(uuid,uuid,uuid,text,text[]),app.cancel_reading(uuid,uuid) TO faleyna_api;'

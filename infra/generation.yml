@@ -4,12 +4,20 @@ services:
     restart: "on-failure:5"
     environment:
       ServiceRole: generation
-      GeminiKeyFile: /run/secrets/gemini
-      GeminiModel: ${GEMINI_MODEL:-gemini-2.5-flash}
+      AnthropicKeyFile: /run/secrets/anthropic.key
+      GeminiKeyFile: /run/secrets/gemini.key
+      AI__Provider: ${AI_PROVIDER:-auto}
+      AI__Models__CoffeeFree: ${AI_MODEL_COFFEE_FREE:-claude-haiku-5-5}
+      AI__Models__CoffeePaid: ${AI_MODEL_COFFEE_PAID:-claude-sonnet-5-5}
+      AI__Models__Dream: ${AI_MODEL_DREAM:-claude-haiku-5-5}
+      AI__Models__Tarot: ${AI_MODEL_TAROT:-claude-sonnet-5-5}
+      AI__Models__AstroStandard: ${AI_MODEL_ASTRO_STANDARD:-claude-sonnet-5-5}
+      AI__Models__AstroDeep: ${AI_MODEL_ASTRO_DEEP:-claude-sonnet-5-5}
+      AI__FallbackModel: ${AI_FALLBACK_MODEL:-gemini-3.8-flash}
       ConnectionStrings__Faleyna: Host=db;Database=faleyna;Username=faleyna_generation;Password=${GENERATION_PASSWORD:?};Timeout=4
       ASPNETCORE_URLS: http://127.0.0.1:8082
     volumes:
-      - ${GEMINI_KEY_FILE:?}:/run/secrets/gemini:ro
+      - ${AI_SECRETS_DIR:-/opt/faleyna/uat/ai-secrets}:/run/secrets:ro
     depends_on:
       db: {condition: service_healthy}
     read_only: true

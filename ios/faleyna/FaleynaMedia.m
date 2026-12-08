@@ -48,10 +48,10 @@ RCT_EXPORT_MODULE(FaleynaMedia)
 }
 
 - (void)finishWithImage:(UIImage *)image resolve:(RCTPromiseResolveBlock)resolve reject:(RCTPromiseRejectBlock)reject {
-  UIImage *resized = [self scaleDownImage:image maxDimension:1600.0];
-  NSData *jpegData = UIImageJPEGRepresentation(resized, 0.85);
+  UIImage *resized = [self scaleDownImage:image maxDimension:1280.0];
+  NSData *jpegData = UIImageJPEGRepresentation(resized, 0.88);
   if (jpegData.length > 2000000) {
-    jpegData = UIImageJPEGRepresentation(resized, 0.70);
+    jpegData = UIImageJPEGRepresentation(resized, 0.78);
   }
   if (jpegData == nil || jpegData.length == 0) {
     if (reject != nil) reject(@"ENCODE_FAILED", @"JPEG dönüştürme başarısız.", nil);
