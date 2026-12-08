@@ -1,60 +1,186 @@
 internal sealed record ReadingRoutingConfig(
     string PrimaryProvider = "auto",
     string CoffeeFreeModel = "claude-haiku-5-5",
-    string CoffeePaidModel = "claude-sonnet-5-5",
+    string CoffeePaidModel = "claude-haiku-5-5",
     string DreamModel = "claude-haiku-5-5",
-    string TarotModel = "claude-sonnet-5-5",
-    string AstroStandardModel = "claude-sonnet-5-5",
+    string TarotModel = "claude-haiku-5-5",
+    string AstroStandardModel = "claude-haiku-5-5",
     string AstroDeepModel = "claude-sonnet-5-5",
-    string FallbackModel = "gemini-3.8-flash");
+    string GeminiBurnModel = "gemini-3.5-flash-lite",
+    string FallbackModel = "gemini-3.5-flash-lite",
+    bool PreferGeminiWhileCreditAvailable = true,
+    int GeminiExhaustionThreshold = 3,
+    string? StateDir = null);
 
-internal sealed class ReadingRouter(
-    ClaudeReader? claude,
-    GeminiReader? gemini,
-    ReadingRoutingConfig config,
-    ILogger<ReadingRouter>? log = null)
+internal sealed class ReadingRouter
 {
+    private const string ExhaustedMarkerFile = "gemini-credit-exhausted";
+    private readonly IReadingProvider? _claude;
+    private readonly IReadingProvider? _gemini;
+    private readonly ReadingRoutingConfig _config;
+    private readonly ILogger<ReadingRouter>? _log;
+    private int _geminiCreditExhausted;
+    private int _consecutiveGemini429;
+
+    public ReadingRouter(
+        IReadingProvider? claude,
+        IReadingProvider? gemini,
+        ReadingRoutingConfig config,
+        ILogger<ReadingRouter>? log = null)
+    {
+        _claude = claude;
+        _gemini = gemini;
+        _config = config;
+        _log = log;
+
+        if (!string.IsNullOrWhiteSpace(config.StateDir))
+        {
+            try
+            {
+                if (File.Exists(Path.Combine(config.StateDir, ExhaustedMarkerFile)))
+                    _geminiCreditExhausted = 1;
+            }
+            catch
+            {
+                // Ignore read-only or unavailable state directory errors at startup.
+            }
+        }
+    }
+
+    public bool IsGeminiCreditExhausted => Volatile.Read(ref _geminiCreditExhausted) != 0;
+
     public (string Model, int MaxOutputTokens) SelectRoute(ReadingMaterial m)
     {
-        if (m.Kind == "coffee")
-            return m.QuoteAmount == 0 ? (config.CoffeeFreeModel, 1200) : (config.CoffeePaidModel, 1800);
-        if (m.Kind == "dream")
-            return (config.DreamModel, 1200);
-        if (m.Kind == "tarot")
-            return (config.TarotModel, 1800);
-        if (m.Kind is "solar" or "transit")
-            return (config.AstroStandardModel, 1800);
-        if (m.Kind is "natal" or "compatibility")
-            return (config.AstroDeepModel, 2400);
-        return (config.CoffeePaidModel, 1800);
+        var (baseModel, maxTokens, isDeepAstro) = SelectBaseRoute(m);
+        if (!isDeepAstro && ShouldUseGeminiFirst())
+            return (_config.GeminiBurnModel, maxTokens);
+        if (isDeepAstro && string.Equals(_config.PrimaryProvider, "gemini", StringComparison.OrdinalIgnoreCase) && _gemini is not null)
+            return (_config.FallbackModel, maxTokens);
+        return (baseModel, maxTokens);
     }
 
     public async Task<GenerationResult?> Read(ReadingMaterial m, CancellationToken stop)
     {
-        var (model, maxTokens) = SelectRoute(m);
-        bool useClaude = !string.Equals(config.PrimaryProvider, "gemini", StringComparison.OrdinalIgnoreCase)
-            && claude is not null
-            && model.StartsWith("claude-", StringComparison.OrdinalIgnoreCase);
+        var (baseModel, maxTokens, isDeepAstro) = SelectBaseRoute(m);
 
-        if (useClaude)
+        if (isDeepAstro)
+        {
+            if (_claude is not null && !string.Equals(_config.PrimaryProvider, "gemini", StringComparison.OrdinalIgnoreCase))
+            {
+                try
+                {
+                    return await _claude.Read(m, baseModel, maxTokens, stop);
+                }
+                catch (HttpRequestException) when (_gemini is not null && !IsGeminiCreditExhausted)
+                {
+                    _log?.LogWarning("Birincil derin astroloji sağlayıcısı geçici hata verdi; Gemini yedek deneniyor.");
+                    return await TryGeminiWithTracking(m, _config.FallbackModel, maxTokens, stop);
+                }
+            }
+
+            if (_gemini is not null && !IsGeminiCreditExhausted)
+                return await TryGeminiWithTracking(m, _config.FallbackModel, maxTokens, stop);
+
+            throw new InvalidOperationException("No AI provider configured for deep astrology reading.");
+        }
+
+        if (ShouldUseGeminiFirst())
         {
             try
             {
-                return await claude!.Read(m, model, maxTokens, stop);
+                var geminiResult = await _gemini!.Read(m, _config.GeminiBurnModel, maxTokens, stop);
+                Interlocked.Exchange(ref _consecutiveGemini429, 0);
+                return geminiResult;
             }
-            catch (HttpRequestException) when (gemini is not null)
+            catch (GeminiCreditExhaustedException ex)
             {
-                log?.LogWarning("Birincil yorum sağlayıcısı geçici hata verdi; yedek sağlayıcı deneniyor.");
-                return await gemini.Read(m, config.FallbackModel, maxTokens, stop);
+                var threshold = Math.Max(1, _config.GeminiExhaustionThreshold);
+                if (ex.Permanent || Interlocked.Increment(ref _consecutiveGemini429) >= threshold)
+                    MarkGeminiCreditExhausted(ex.Message);
+
+                if (_claude is not null)
+                {
+                    _log?.LogWarning("Gemini isteği kredi/kota nedeniyle Claude Haiku ile kurtarılıyor.");
+                    return await _claude.Read(m, baseModel, maxTokens, stop);
+                }
+                throw;
+            }
+            catch (HttpRequestException) when (_claude is not null)
+            {
+                _log?.LogWarning("Gemini geçici hata verdi; istek Claude Haiku ile tamamlanıyor.");
+                return await _claude.Read(m, baseModel, maxTokens, stop);
             }
         }
 
-        if (gemini is not null)
-        {
-            var gemModel = model.StartsWith("gemini-", StringComparison.OrdinalIgnoreCase) ? model : config.FallbackModel;
-            return await gemini.Read(m, gemModel, maxTokens, stop);
-        }
+        if (_claude is not null)
+            return await _claude.Read(m, baseModel, maxTokens, stop);
+
+        if (_gemini is not null)
+            return await TryGeminiWithTracking(m, _config.FallbackModel, maxTokens, stop);
 
         throw new InvalidOperationException("No AI provider configured.");
+    }
+
+    private bool ShouldUseGeminiFirst()
+    {
+        if (_gemini is null) return false;
+        if (string.Equals(_config.PrimaryProvider, "gemini", StringComparison.OrdinalIgnoreCase)) return true;
+        if (string.Equals(_config.PrimaryProvider, "claude", StringComparison.OrdinalIgnoreCase)) return false;
+        return _config.PreferGeminiWhileCreditAvailable && !IsGeminiCreditExhausted;
+    }
+
+    private (string BaseModel, int MaxOutputTokens, bool IsDeepAstro) SelectBaseRoute(ReadingMaterial m)
+    {
+        if (m.Kind is "natal" or "compatibility")
+            return (_config.AstroDeepModel, 2400, true);
+        if (m.Kind == "coffee")
+            return m.QuoteAmount == 0 ? (_config.CoffeeFreeModel, 1200, false) : (_config.CoffeePaidModel, 1800, false);
+        if (m.Kind == "dream")
+            return (_config.DreamModel, 1200, false);
+        if (m.Kind == "tarot")
+            return (_config.TarotModel, 1800, false);
+        if (m.Kind is "solar" or "transit")
+            return (_config.AstroStandardModel, 1800, false);
+        return (_config.CoffeePaidModel, 1800, false);
+    }
+
+    private async Task<GenerationResult?> TryGeminiWithTracking(ReadingMaterial m, string model, int maxTokens, CancellationToken stop)
+    {
+        try
+        {
+            var result = await _gemini!.Read(m, model, maxTokens, stop);
+            Interlocked.Exchange(ref _consecutiveGemini429, 0);
+            return result;
+        }
+        catch (GeminiCreditExhaustedException ex)
+        {
+            var threshold = Math.Max(1, _config.GeminiExhaustionThreshold);
+            if (ex.Permanent || Interlocked.Increment(ref _consecutiveGemini429) >= threshold)
+                MarkGeminiCreditExhausted(ex.Message);
+            throw;
+        }
+    }
+
+    private void MarkGeminiCreditExhausted(string reason)
+    {
+        if (Interlocked.Exchange(ref _geminiCreditExhausted, 1) == 0)
+        {
+            _log?.LogWarning(
+                "Gemini ön ödemeli kredisi tükendi ({Reason}); standart fallar otomatik olarak Claude Haiku modeline geçirildi.",
+                reason);
+        }
+
+        if (string.IsNullOrWhiteSpace(_config.StateDir)) return;
+        try
+        {
+            Directory.CreateDirectory(_config.StateDir);
+            File.WriteAllText(
+                Path.Combine(_config.StateDir, ExhaustedMarkerFile),
+                $"{DateTimeOffset.UtcNow:O} {reason}");
+        }
+        catch
+        {
+            // Ignore state persistence failure so inference can proceed unimpeded.
+        }
     }
 }

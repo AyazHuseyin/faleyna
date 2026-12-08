@@ -97,8 +97,27 @@ internal static class ReadingSafety
     }
 }
 
-internal sealed class GeminiReader(HttpClient http, string apiKey, string model) : IReadingProvider
+internal sealed class GeminiCreditExhaustedException(string message, bool permanent) : HttpRequestException(message)
 {
+    public bool Permanent { get; } = permanent;
+}
+
+internal sealed class GeminiReader(HttpClient http, string apiKey, string model, ILogger<GeminiReader>? log = null) : IReadingProvider
+{
+    private static readonly string[] BillingExhaustionMarkers =
+    [
+        "credit",
+        "prepay",
+        "billing",
+        "spend",
+        "budget",
+        "exceeded your current quota",
+        "\"limit\": 0",
+        "\"limit\":0",
+        "\"quota_limit_value\": \"0\"",
+        "\"quota_limit_value\":\"0\""
+    ];
+
     public Task<GenerationResult?> Read(ReadingMaterial m, CancellationToken stop) =>
         Read(m, null, 2048, stop);
 
@@ -119,6 +138,25 @@ internal sealed class GeminiReader(HttpClient http, string apiKey, string model)
                 inputs.Add(new { inlineData = new { mimeType = "image/jpeg", data = Convert.ToBase64String(clean) } });
         }
 
+        object responseSchema = m.Kind == "coffee"
+            ? new
+            {
+                type = "OBJECT",
+                properties = new
+                {
+                    title = new { type = "STRING" },
+                    message = new { type = "STRING" },
+                    isCoffee = new { type = "BOOLEAN" }
+                },
+                required = new[] { "title", "message", "isCoffee" }
+            }
+            : new
+            {
+                type = "OBJECT",
+                properties = new { title = new { type = "STRING" }, message = new { type = "STRING" } },
+                required = new[] { "title", "message" }
+            };
+
         var body = new
         {
             systemInstruction = new { parts = new[] { new { text = ReadingSafety.BuildSystemPrompt(m) } } },
@@ -128,12 +166,7 @@ internal sealed class GeminiReader(HttpClient http, string apiKey, string model)
                 maxOutputTokens = Math.Clamp(maxOutputTokens, 400, 4096),
                 temperature = 0.7,
                 responseMimeType = "application/json",
-                responseSchema = new
-                {
-                    type = "OBJECT",
-                    properties = new { title = new { type = "STRING" }, message = new { type = "STRING" } },
-                    required = new[] { "title", "message" }
-                }
+                responseSchema
             },
             safetySettings = new[] { "HARM_CATEGORY_HARASSMENT", "HARM_CATEGORY_HATE_SPEECH", "HARM_CATEGORY_SEXUALLY_EXPLICIT", "HARM_CATEGORY_DANGEROUS_CONTENT" }
                 .Select(category => new { category, threshold = "BLOCK_MEDIUM_AND_ABOVE" })
@@ -145,13 +178,41 @@ internal sealed class GeminiReader(HttpClient http, string apiKey, string model)
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(stop);
         timeout.CancelAfter(TimeSpan.FromSeconds(25));
         using var response = await http.SendAsync(req, timeout.Token);
-        if (response.StatusCode is HttpStatusCode.TooManyRequests or HttpStatusCode.RequestTimeout || (int)response.StatusCode >= 500)
-            throw new HttpRequestException("Temporary provider failure");
-        if (!response.IsSuccessStatusCode) return null;
+
+        if (!response.IsSuccessStatusCode)
+        {
+            var errBody = await ReadBoundedErrorAsync(response, timeout.Token);
+            if (response.StatusCode is HttpStatusCode.PaymentRequired or HttpStatusCode.Forbidden)
+                throw new GeminiCreditExhaustedException("Gemini billing or credit restricted.", permanent: true);
+
+            if (response.StatusCode == HttpStatusCode.TooManyRequests)
+            {
+                var isPermanent = BillingExhaustionMarkers.Any(marker => errBody.Contains(marker, StringComparison.OrdinalIgnoreCase));
+                throw new GeminiCreditExhaustedException(
+                    isPermanent ? "Gemini prepay credit exhausted." : "Gemini quota/rate limit reached.",
+                    permanent: isPermanent);
+            }
+
+            if (response.StatusCode == HttpStatusCode.RequestTimeout || (int)response.StatusCode >= 500)
+                throw new HttpRequestException("Temporary provider failure");
+
+            log?.LogWarning("Gemini isteği başarısız oldu: HTTP {StatusCode} ({Model}).", (int)response.StatusCode, activeModel);
+            return null;
+        }
 
         try
         {
             using var outer = JsonDocument.Parse(await response.Content.ReadAsByteArrayAsync(timeout.Token));
+            if (log is not null && outer.RootElement.TryGetProperty("usageMetadata", out var usage))
+            {
+                var promptTokens = usage.TryGetProperty("promptTokenCount", out var p) && p.TryGetInt32(out var pv) ? pv : 0;
+                var candidateTokens = usage.TryGetProperty("candidatesTokenCount", out var c) && c.TryGetInt32(out var cv) ? cv : 0;
+                var thoughtsTokens = usage.TryGetProperty("thoughtsTokenCount", out var t) && t.TryGetInt32(out var tv) ? tv : 0;
+                log.LogInformation(
+                    "Gemini kullanımı ({Model}): prompt={PromptTokens}, output={OutputTokens}, thoughts={ThoughtsTokens}.",
+                    activeModel, promptTokens, candidateTokens, thoughtsTokens);
+            }
+
             if (!outer.RootElement.TryGetProperty("candidates", out var candidates) || candidates.GetArrayLength() != 1)
                 return null;
             var answer = candidates[0];
@@ -165,6 +226,19 @@ internal sealed class GeminiReader(HttpClient http, string apiKey, string model)
         catch (Exception e) when (e is JsonException or KeyNotFoundException or InvalidOperationException)
         {
             return null;
+        }
+    }
+
+    private static async Task<string> ReadBoundedErrorAsync(HttpResponseMessage response, CancellationToken ct)
+    {
+        try
+        {
+            var raw = await response.Content.ReadAsStringAsync(ct);
+            return raw.Length <= 2048 ? raw : raw[..2048];
+        }
+        catch
+        {
+            return string.Empty;
         }
     }
 }

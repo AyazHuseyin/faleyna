@@ -4,20 +4,27 @@ services:
     restart: "on-failure:5"
     environment:
       ServiceRole: generation
+      VertexServiceAccountFile: /run/secrets/vertex-sa.json
       AnthropicKeyFile: /run/secrets/anthropic.key
       GeminiKeyFile: /run/secrets/gemini.key
       AI__Provider: ${AI_PROVIDER:-auto}
+      AI__VertexLocation: ${AI_VERTEX_LOCATION:-global}
+      AI__PreferGeminiWhileCreditAvailable: ${AI_PREFER_GEMINI_WHILE_CREDIT:-true}
+      AI__GeminiExhaustionThreshold: ${AI_GEMINI_EXHAUSTION_THRESHOLD:-3}
+      AI__StateDir: /var/lib/faleyna-ai
       AI__Models__CoffeeFree: ${AI_MODEL_COFFEE_FREE:-claude-haiku-5-5}
-      AI__Models__CoffeePaid: ${AI_MODEL_COFFEE_PAID:-claude-sonnet-5-5}
+      AI__Models__CoffeePaid: ${AI_MODEL_COFFEE_PAID:-claude-haiku-5-5}
       AI__Models__Dream: ${AI_MODEL_DREAM:-claude-haiku-5-5}
-      AI__Models__Tarot: ${AI_MODEL_TAROT:-claude-sonnet-5-5}
-      AI__Models__AstroStandard: ${AI_MODEL_ASTRO_STANDARD:-claude-sonnet-5-5}
+      AI__Models__Tarot: ${AI_MODEL_TAROT:-claude-haiku-5-5}
+      AI__Models__AstroStandard: ${AI_MODEL_ASTRO_STANDARD:-claude-haiku-5-5}
       AI__Models__AstroDeep: ${AI_MODEL_ASTRO_DEEP:-claude-sonnet-5-5}
-      AI__FallbackModel: ${AI_FALLBACK_MODEL:-gemini-3.8-flash}
+      AI__Models__GeminiBurn: ${AI_MODEL_GEMINI_BURN:-gemini-3.5-flash-lite}
+      AI__FallbackModel: ${AI_FALLBACK_MODEL:-gemini-3.5-flash-lite}
       ConnectionStrings__Faleyna: Host=db;Database=faleyna;Username=faleyna_generation;Password=${GENERATION_PASSWORD:?};Timeout=4
       ASPNETCORE_URLS: http://127.0.0.1:8082
     volumes:
       - ${AI_SECRETS_DIR:-/opt/faleyna/uat/ai-secrets}:/run/secrets:ro
+      - ${AI_STATE_DIR:-/opt/faleyna/uat/ai-state}:/var/lib/faleyna-ai:rw
     depends_on:
       db: {condition: service_healthy}
     read_only: true

@@ -22,26 +22,40 @@ if (builder.Configuration["ServiceRole"] == "generation")
         return val.Length == 0 ? null : val;
     }
 
+    var vertexJson = ReadOptionalSecret(builder.Configuration["VertexServiceAccountFile"] ?? "/run/secrets/vertex-sa.json");
     var anthropicSecret = ReadOptionalSecret(builder.Configuration["AnthropicKeyFile"] ?? "/run/secrets/anthropic.key");
     var geminiSecret = ReadOptionalSecret(builder.Configuration["GeminiKeyFile"] ?? "/run/secrets/gemini.key");
-    if (anthropicSecret is null && geminiSecret is null)
-        throw new InvalidOperationException("En az bir yapay zeka anahtar dosyası gerekli (AnthropicKeyFile veya GeminiKeyFile).");
+    if (vertexJson is null && anthropicSecret is null && geminiSecret is null)
+        throw new InvalidOperationException("En az bir yapay zeka kimlik bilgisi gerekli (VertexServiceAccountFile, AnthropicKeyFile veya GeminiKeyFile).");
 
+    var vertexAccount = vertexJson is null ? null : VertexServiceAccount.LoadFromJson(vertexJson);
+    var vertexLocation = builder.Configuration["AI:VertexLocation"] ?? "global";
     var httpClient = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false }) { MaxResponseContentBufferSize = 262144 };
     builder.Services.AddSingleton(httpClient);
     var routing = new ReadingRoutingConfig(
         PrimaryProvider: builder.Configuration["AI:Provider"] ?? "auto",
         CoffeeFreeModel: builder.Configuration["AI:Models:CoffeeFree"] ?? "claude-haiku-5-5",
-        CoffeePaidModel: builder.Configuration["AI:Models:CoffeePaid"] ?? "claude-sonnet-5-5",
+        CoffeePaidModel: builder.Configuration["AI:Models:CoffeePaid"] ?? "claude-haiku-5-5",
         DreamModel: builder.Configuration["AI:Models:Dream"] ?? "claude-haiku-5-5",
-        TarotModel: builder.Configuration["AI:Models:Tarot"] ?? "claude-sonnet-5-5",
-        AstroStandardModel: builder.Configuration["AI:Models:AstroStandard"] ?? "claude-sonnet-5-5",
+        TarotModel: builder.Configuration["AI:Models:Tarot"] ?? "claude-haiku-5-5",
+        AstroStandardModel: builder.Configuration["AI:Models:AstroStandard"] ?? "claude-haiku-5-5",
         AstroDeepModel: builder.Configuration["AI:Models:AstroDeep"] ?? "claude-sonnet-5-5",
-        FallbackModel: builder.Configuration["AI:FallbackModel"] ?? builder.Configuration["GeminiModel"] ?? "gemini-3.8-flash");
+        GeminiBurnModel: builder.Configuration["AI:Models:GeminiBurn"] ?? "gemini-3.5-flash-lite",
+        FallbackModel: builder.Configuration["AI:FallbackModel"] ?? builder.Configuration["GeminiModel"] ?? "gemini-3.5-flash-lite",
+        PreferGeminiWhileCreditAvailable: builder.Configuration.GetValue<bool?>("AI:PreferGeminiWhileCreditAvailable") ?? true,
+        GeminiExhaustionThreshold: builder.Configuration.GetValue<int?>("AI:GeminiExhaustionThreshold") ?? 3,
+        StateDir: builder.Configuration["AI:StateDir"]);
 
-    var claudeReader = anthropicSecret is null ? null : new ClaudeReader(httpClient, anthropicSecret, routing.CoffeePaidModel);
-    var geminiReader = geminiSecret is null ? null : new GeminiReader(httpClient, geminiSecret, routing.FallbackModel);
-    builder.Services.AddSingleton(s => new ReadingRouter(claudeReader, geminiReader, routing, s.GetService<ILogger<ReadingRouter>>()));
+    builder.Services.AddSingleton(s =>
+    {
+        IReadingProvider? claudeReader = vertexAccount is not null
+            ? new VertexClaudeReader(httpClient, vertexAccount, vertexLocation, routing.AstroDeepModel, s.GetService<ILogger<VertexClaudeReader>>())
+            : anthropicSecret is null ? null : new ClaudeReader(httpClient, anthropicSecret, routing.AstroDeepModel);
+        var geminiReader = geminiSecret is null
+            ? null
+            : new GeminiReader(httpClient, geminiSecret, routing.GeminiBurnModel, s.GetService<ILogger<GeminiReader>>());
+        return new ReadingRouter(claudeReader, geminiReader, routing, s.GetService<ILogger<ReadingRouter>>());
+    });
     builder.Services.AddHostedService<GenerationWorker>();
     using var generation = builder.Build();
     await ((IHost)generation).RunAsync();
