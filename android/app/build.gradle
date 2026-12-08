@@ -2,6 +2,15 @@ apply plugin: "com.android.application"
 apply plugin: "org.jetbrains.kotlin.android"
 apply plugin: "com.facebook.react"
 
+def localProps = new Properties()
+def localPropsFile = rootProject.file("local.properties")
+if (localPropsFile.exists()) {
+    localPropsFile.withInputStream { localProps.load(it) }
+}
+def signingProp = { String name ->
+    project.findProperty(name) ?: localProps.getProperty(name) ?: System.getenv(name)
+}
+
 react { autolinkLibrariesWithApp() }
 
 android {
@@ -13,18 +22,18 @@ android {
         applicationId "com.faleyna"
         minSdk rootProject.ext.minSdkVersion
         targetSdk rootProject.ext.targetSdkVersion
-        versionCode 1
-        versionName "0.1.0"
+        versionCode 69
+        versionName "2.0.0"
         missingDimensionStrategy 'store', 'play'
     }
     signingConfigs {
         release {
-            def storePath = project.findProperty("FALEYNA_UPLOAD_STORE_FILE") ?: System.getenv("FALEYNA_UPLOAD_STORE_FILE")
+            def storePath = signingProp("FALEYNA_UPLOAD_STORE_FILE")
             if (storePath) {
                 storeFile file(storePath)
-                storePassword(project.findProperty("FALEYNA_UPLOAD_STORE_PASSWORD") ?: System.getenv("FALEYNA_UPLOAD_STORE_PASSWORD"))
-                keyAlias(project.findProperty("FALEYNA_UPLOAD_KEY_ALIAS") ?: System.getenv("FALEYNA_UPLOAD_KEY_ALIAS"))
-                keyPassword(project.findProperty("FALEYNA_UPLOAD_KEY_PASSWORD") ?: System.getenv("FALEYNA_UPLOAD_KEY_PASSWORD"))
+                storePassword(signingProp("FALEYNA_UPLOAD_STORE_PASSWORD"))
+                keyAlias(signingProp("FALEYNA_UPLOAD_KEY_ALIAS"))
+                keyPassword(signingProp("FALEYNA_UPLOAD_KEY_PASSWORD"))
             }
         }
     }
