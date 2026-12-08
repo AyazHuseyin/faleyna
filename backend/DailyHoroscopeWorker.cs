@@ -28,6 +28,7 @@ internal sealed class DailyHoroscopeWorker(
 
     protected override async Task ExecuteAsync(CancellationToken stop)
     {
+        log.LogInformation("DailyHoroscopeWorker started");
         await Task.Delay(TimeSpan.FromSeconds(2), stop);
         await EnsureTodayHoroscopes(stop);
 
@@ -42,12 +43,14 @@ internal sealed class DailyHoroscopeWorker(
     {
         try
         {
-            await using var todayCmd = db.CreateCommand("SELECT (now() AT TIME ZONE 'Europe/Istanbul')::date");
-            var todayObj = await todayCmd.ExecuteScalarAsync(stop);
-            if (todayObj is not DateOnly today)
+            await using var todayCmd = db.CreateCommand("SELECT to_char((now() AT TIME ZONE 'Europe/Istanbul')::date, 'YYYY-MM-DD')");
+            var todayStr = (string?)await todayCmd.ExecuteScalarAsync(stop);
+            if (string.IsNullOrWhiteSpace(todayStr))
             {
+                log.LogWarning("Could not determine Istanbul today date");
                 return;
             }
+            var today = DateOnly.ParseExact(todayStr, "yyyy-MM-dd", CultureInfo.InvariantCulture);
 
             var missing = new List<string>();
             await using (var missingCmd = db.CreateCommand("SELECT kind FROM app.missing_daily_horoscopes($1)"))
