@@ -136,12 +136,13 @@ internal static class DailyApi
             }
 
             var ai = await RequestDailyAi(db, "daily_card", prettyTitle, "tr", TimeSpan.FromSeconds(12), ct);
+            var resolvedTitle = string.IsNullOrWhiteSpace(ai?.Title) ? prettyTitle : ai.Title;
             if (!string.IsNullOrWhiteSpace(ai?.Message))
             {
                 await using var saveCmd = db.CreateCommand("SELECT app.save_daily_card_ai($1, $2, $3, $4, $5)");
                 saveCmd.Parameters.AddWithValue(accountId);
                 saveCmd.Parameters.AddWithValue(day);
-                saveCmd.Parameters.AddWithValue(prettyTitle);
+                saveCmd.Parameters.AddWithValue(resolvedTitle);
                 saveCmd.Parameters.AddWithValue(ai.Message);
                 saveCmd.Parameters.AddWithValue((object?)ai.Motto ?? DBNull.Value);
                 await saveCmd.ExecuteNonQueryAsync(ct);
@@ -154,7 +155,7 @@ internal static class DailyApi
                 assetKey,
                 alreadyDrawn,
                 expiresAt,
-                title = prettyTitle,
+                title = resolvedTitle,
                 message = ai?.Message,
                 motto = ai?.Motto
             });

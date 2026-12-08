@@ -87,7 +87,9 @@ internal sealed class DailyAiRequestWorker(
             if (kind == "daily_card")
             {
                 var motto = result.Title.Trim();
-                await Complete(reqId, "done", param, result.Message.Trim(), motto, stop);
+                var bulletIdx = motto.IndexOf('•');
+                var prettyTurkishTitle = bulletIdx > 0 ? motto[..bulletIdx].Trim() : param;
+                await Complete(reqId, "done", prettyTurkishTitle, result.Message.Trim(), motto, stop);
             }
             else
             {
@@ -130,12 +132,12 @@ internal sealed class DailyAiRequestWorker(
                 Kind: "daily_card",
                 Version: 1,
                 Instruction:
-                    $"Sen yaratıcı, sezgisel ve derin bir Türkçe Tarot rehberisin. Kullanıcının bugünkü rehber kartı: \"{cardName}\". " +
+                    $"Sen yaratıcı, sezgisel ve derin bir Türkçe Tarot rehberisin. Kullanıcının bugünkü rehber kartı: \"{cardName}\" (kart kodu ASCII olabilir; adını mutlaka doğru Türkçe karakterlerle yaz, örneğin 'Dokuz Kilic' -> 'Dokuz Kılıç', 'Yildiz' -> 'Yıldız', 'Imparatorice' -> 'İmparatoriçe', 'Asiklar' -> 'Aşıklar'). " +
                     "Bu kartın sembolizmini bugünün ruh hali, kararlar, ilişkiler ve içsel farkındalıkla ustaca birleştiren özgün ve şiirsel bir günlük rehberlik yaz. " +
                     "Sıradan veya basmakalıp cümleler kurma; kartın kendi enerjisini ve hikayesini hissettir. " +
-                    "JSON içindeki 'title' alanı Günün Mottosu olacak: mutlaka \"" + cardName + " • \" ile başlasın, ardından 5-8 kelimelik çarpıcı bir Türkçe motto gelsin (toplam en fazla 90 karakter). " +
+                    "JSON içindeki 'title' alanı Günün Mottosu olacak: mutlaka \"<Doğru Türkçe Kart Adı> • <5-8 kelimelik çarpıcı Türkçe motto>\" formatında olsun (toplam en fazla 90 karakter). " +
                     "JSON içindeki 'message' alanı 2 akıcı Türkçe paragraftan oluşsun (toplam 450-750 karakter): ilk paragraf kartın bugünkü mesajını ve enerjisini anlatsın, ikinci paragraf günlük hayata ve kalbe dokunan yaratıcı bir tavsiye versin. " +
-                    "Emoji, madde işareti veya markdown başlığı kullanma. Yanıtı yalnızca {\"title\":\"...\",\"message\":\"...\"} JSON formatında döndür.",
+                    "Emoji, madde işareti veya markdown başlığı kullanma. Tüm metinlerde Türkçe karakterleri (ç, ğ, ı, İ, ö, ş, ü) eksiksiz kullan. Yanıtı yalnızca {\"title\":\"...\",\"message\":\"...\"} JSON formatında döndür.",
                 Note: $"gunluk-rehber-{cardName}-{locale}",
                 Cards: [],
                 Chart: null);
