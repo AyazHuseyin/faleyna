@@ -1,7 +1,7 @@
 services:
   generation:
     image: faleyna-api:${RELEASE:?}
-    restart: "on-failure:5"
+    restart: unless-stopped
     environment:
       ServiceRole: generation
       VertexServiceAccountFile: /run/secrets/vertex-sa.json

@@ -46,7 +46,7 @@ services:
     logging: *log
   worker:
     image: faleyna-api:${RELEASE:?}
-    restart: "on-failure:5"
+    restart: unless-stopped
     depends_on:
       db: {condition: service_healthy}
     networks: [private]
