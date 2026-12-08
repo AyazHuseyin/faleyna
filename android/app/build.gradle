@@ -22,8 +22,8 @@ android {
         applicationId "com.faleyna"
         minSdk rootProject.ext.minSdkVersion
         targetSdk rootProject.ext.targetSdkVersion
-        versionCode 69
-        versionName "2.0.0"
+        versionCode 70
+        versionName "2.0.1"
         missingDimensionStrategy 'store', 'play'
     }
     signingConfigs {
@@ -53,6 +53,16 @@ dependencies {
     implementation("com.facebook.react:hermes-android")
     implementation("com.google.firebase:firebase-messaging:24.1.0")
 }
+
+def fontsSrc = file("../../src/assets/fonts")
+def fontsDst = file("$projectDir/src/main/assets/fonts")
+tasks.register("copyFonts", Copy) {
+    onlyIf { fontsSrc.exists() }
+    from fontsSrc
+    include("**/*.ttf", "**/*.otf")
+    into fontsDst
+}
+preBuild.dependsOn("copyFonts")
 
 if (file("google-services.json").exists()) {
     apply plugin: "com.google.gms.google-services"

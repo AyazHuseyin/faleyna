@@ -1,0 +1,101 @@
+// src/utils/turkeyCoords.ts
+export const EUROPE_ISTANBUL = 'Europe/Istanbul';
+
+const PROVINCE_COORDS: Record<string, { lat: number; lon: number }> = {
+  Adana: { lat: 37.0, lon: 35.3213 },
+  'Adıyaman': { lat: 37.7648, lon: 38.2786 },
+  Afyonkarahisar: { lat: 38.7507, lon: 30.5567 },
+  'Ağrı': { lat: 39.7191, lon: 43.0503 },
+  Aksaray: { lat: 38.3687, lon: 34.037 },
+  Amasya: { lat: 40.6499, lon: 35.8353 },
+  Ankara: { lat: 39.9334, lon: 32.8597 },
+  Antalya: { lat: 36.8969, lon: 30.7133 },
+  Ardahan: { lat: 41.1105, lon: 42.7022 },
+  Artvin: { lat: 41.1828, lon: 41.8183 },
+  'Aydın': { lat: 37.856, lon: 27.8416 },
+  'Balıkesir': { lat: 39.6484, lon: 27.8826 },
+  'Bartın': { lat: 41.6344, lon: 32.3375 },
+  Batman: { lat: 37.8812, lon: 41.1351 },
+  Bayburt: { lat: 40.2552, lon: 40.2249 },
+  Bilecik: { lat: 40.1451, lon: 29.9799 },
+  'Bingöl': { lat: 38.8855, lon: 40.4966 },
+  Bitlis: { lat: 38.4006, lon: 42.1095 },
+  Bolu: { lat: 40.7392, lon: 31.6089 },
+  Burdur: { lat: 37.7204, lon: 30.2908 },
+  Bursa: { lat: 40.1885, lon: 29.061 },
+  'Çanakkale': { lat: 40.1553, lon: 26.4142 },
+  'Çankırı': { lat: 40.6013, lon: 33.6134 },
+  'Çorum': { lat: 40.5506, lon: 34.9556 },
+  Denizli: { lat: 37.7765, lon: 29.0864 },
+  'Diyarbakır': { lat: 37.9144, lon: 40.2306 },
+  'Düzce': { lat: 40.8438, lon: 31.1565 },
+  Edirne: { lat: 41.6818, lon: 26.5623 },
+  'Elazığ': { lat: 38.681, lon: 39.2264 },
+  Erzincan: { lat: 39.75, lon: 39.5 },
+  Erzurum: { lat: 39.9, lon: 41.27 },
+  'Eskişehir': { lat: 39.7767, lon: 30.5206 },
+  Gaziantep: { lat: 37.0662, lon: 37.3833 },
+  Giresun: { lat: 40.9128, lon: 38.3895 },
+  'Gümüşhane': { lat: 40.4386, lon: 39.5086 },
+  'Hakkâri': { lat: 37.5833, lon: 43.7333 },
+  Hakkari: { lat: 37.5833, lon: 43.7333 },
+  Hatay: { lat: 36.4018, lon: 36.3498 },
+  'Iğdır': { lat: 39.888, lon: 44.0048 },
+  Isparta: { lat: 37.7648, lon: 30.5566 },
+  'İstanbul': { lat: 41.0082, lon: 28.9784 },
+  'İzmir': { lat: 38.4237, lon: 27.1428 },
+  'Kahramanmaraş': { lat: 37.5858, lon: 36.9371 },
+  'Karabük': { lat: 41.2061, lon: 32.6204 },
+  Karaman: { lat: 37.1759, lon: 33.2287 },
+  Kars: { lat: 40.6013, lon: 43.0975 },
+  Kastamonu: { lat: 41.3887, lon: 33.7827 },
+  Kayseri: { lat: 38.7312, lon: 35.4787 },
+  Kilis: { lat: 36.7184, lon: 37.1212 },
+  'Kırıkkale': { lat: 39.8468, lon: 33.5153 },
+  'Kırklareli': { lat: 41.7333, lon: 27.2167 },
+  'Kırşehir': { lat: 39.1425, lon: 34.1709 },
+  Kocaeli: { lat: 40.8533, lon: 29.8815 },
+  Konya: { lat: 37.8667, lon: 32.4833 },
+  'Kütahya': { lat: 39.4167, lon: 29.9833 },
+  Malatya: { lat: 38.3552, lon: 38.3095 },
+  Manisa: { lat: 38.6191, lon: 27.4289 },
+  Mardin: { lat: 37.3212, lon: 40.7245 },
+  Mersin: { lat: 36.8, lon: 34.6333 },
+  'Muğla': { lat: 37.2153, lon: 28.3636 },
+  'Muş': { lat: 38.9462, lon: 41.7539 },
+  'Nevşehir': { lat: 38.6939, lon: 34.6857 },
+  'Niğde': { lat: 37.9667, lon: 34.6833 },
+  Ordu: { lat: 40.9839, lon: 37.8764 },
+  Osmaniye: { lat: 37.0742, lon: 36.2478 },
+  Rize: { lat: 41.0201, lon: 40.5234 },
+  Sakarya: { lat: 40.694, lon: 30.4358 },
+  Samsun: { lat: 41.2867, lon: 36.33 },
+  'Şanlıurfa': { lat: 37.1591, lon: 38.7969 },
+  Siirt: { lat: 37.9333, lon: 41.95 },
+  Sinop: { lat: 42.0231, lon: 35.1531 },
+  'Şırnak': { lat: 37.4187, lon: 42.4918 },
+  Sivas: { lat: 39.7477, lon: 37.0179 },
+  'Tekirdağ': { lat: 40.9833, lon: 27.5167 },
+  Tokat: { lat: 40.3167, lon: 36.55 },
+  Trabzon: { lat: 41.0027, lon: 39.7168 },
+  Tunceli: { lat: 39.1079, lon: 39.5401 },
+  'Uşak': { lat: 38.6823, lon: 29.4082 },
+  Van: { lat: 38.4891, lon: 43.4089 },
+  Yalova: { lat: 40.65, lon: 29.2667 },
+  Yozgat: { lat: 39.8181, lon: 34.8147 },
+  Zonguldak: { lat: 41.4564, lon: 31.7987 },
+};
+
+const NORMALIZED_COORDS: Record<string, { lat: number; lon: number }> = Object.fromEntries(
+  Object.entries(PROVINCE_COORDS).map(([k, v]) => [k.toLocaleLowerCase('tr-TR'), v])
+);
+
+export function resolveTurkeyCoords(city?: string | null): { lat: number; lon: number } {
+  const key = String(city ?? '').trim();
+  if (!key) return PROVINCE_COORDS['İstanbul'];
+  return (
+    PROVINCE_COORDS[key] ||
+    NORMALIZED_COORDS[key.toLocaleLowerCase('tr-TR')] ||
+    PROVINCE_COORDS['İstanbul']
+  );
+}

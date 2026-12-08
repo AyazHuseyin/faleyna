@@ -2,6 +2,7 @@ package com.faleyna
 
 import android.Manifest
 import android.app.Activity
+import android.content.ContentValues
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
@@ -9,6 +10,8 @@ import android.graphics.BitmapFactory
 import android.graphics.Matrix
 import android.media.ExifInterface
 import android.net.Uri
+import android.os.Build
+import android.os.Environment
 import android.provider.MediaStore
 import android.provider.OpenableColumns
 import androidx.core.content.ContextCompat
@@ -95,6 +98,38 @@ class FaleynaMediaModule(reactContext: ReactApplicationContext) : ReactContextBa
             type = "image/*"
         }
         activity.startActivityForResult(intent, REQUEST_PICK_IMAGE)
+    }
+
+    @ReactMethod
+    fun saveImageToGallery(uriString: String, promise: Promise) {
+        io.execute {
+            try {
+                val srcUri = Uri.parse(uriString)
+                val resolver = reactApplicationContext.contentResolver
+                val fileName = "faleyna-share-${System.currentTimeMillis()}.png"
+                val values = ContentValues().apply {
+                    put(MediaStore.Images.Media.DISPLAY_NAME, fileName)
+                    put(MediaStore.Images.Media.MIME_TYPE, "image/png")
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                        put(MediaStore.Images.Media.RELATIVE_PATH, "${Environment.DIRECTORY_PICTURES}/Faleyna")
+                        put(MediaStore.Images.Media.IS_PENDING, 1)
+                    }
+                }
+                val destUri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
+                    ?: throw IllegalStateException("Galeri kaydı oluşturulamadı.")
+                resolver.openOutputStream(destUri)?.use { out ->
+                    val input = if (srcUri.scheme == "content") resolver.openInputStream(srcUri) else File(srcUri.path ?: uriString).inputStream()
+                    input?.use { it.copyTo(out) } ?: throw IllegalStateException("Kaynak dosya okunamadı.")
+                } ?: throw IllegalStateException("Hedef dosya açılamadı.")
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    val done = ContentValues().apply { put(MediaStore.Images.Media.IS_PENDING, 0) }
+                    resolver.update(destUri, done, null, null)
+                }
+                promise.resolve(destUri.toString())
+            } catch (ex: Exception) {
+                promise.reject("SAVE_FAILED", ex.message ?: "Görsel galeriye kaydedilemedi.", ex)
+            }
+        }
     }
 
     @ReactMethod
