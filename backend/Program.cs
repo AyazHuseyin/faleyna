@@ -20,7 +20,7 @@ if (builder.Configuration["ServiceRole"] == "generation")
     if(secret.Length==0) throw new InvalidOperationException("Gemini anahtarı boş.");
     builder.Services.AddSingleton(new HttpClient(new HttpClientHandler{AllowAutoRedirect=false}) {MaxResponseContentBufferSize=65536});
     builder.Services.AddSingleton(s=>new GeminiReader(s.GetRequiredService<HttpClient>(),secret,
-        builder.Configuration["GeminiModel"] ?? "gemini-2.5-flash-lite"));
+        builder.Configuration["GeminiModel"] ?? "gemini-2.5-flash"));
     builder.Services.AddHostedService<GenerationWorker>();
     using var generation=builder.Build();
     await ((IHost)generation).RunAsync();
@@ -93,7 +93,7 @@ if (app.Environment.IsDevelopment())
 app.MapGet("/health/live", () => Results.Ok());
 app.MapGet("/health/ready", async (NpgsqlDataSource db, CancellationToken ct) =>
 {
-    await using var query = db.CreateCommand("SELECT EXISTS(SELECT FROM app.migration WHERE version=15)");
+    await using var query = db.CreateCommand("SELECT EXISTS(SELECT FROM app.migration WHERE version=16)");
     return await query.ExecuteScalarAsync(ct) is true ? Results.Ok() : Results.StatusCode(503);
 });
 app.Run();

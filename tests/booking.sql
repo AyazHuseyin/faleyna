@@ -64,7 +64,7 @@ BEGIN
   SELECT * INTO STRICT claimed FROM app.claim_generation();
   IF EXISTS(SELECT FROM app.generation_input(claimed.id,gen_random_uuid())) THEN RAISE EXCEPTION 'unauthorized generation_input'; END IF;
   SELECT * INTO STRICT gin FROM app.generation_input(claimed.id,claimed.lease_token);
-  IF gin.kind<>'natal' OR gin.version<>1 OR (gin.chart->>'approximate')::boolean THEN RAISE EXCEPTION 'generation_input mismatch'; END IF;
+  IF gin.kind<>'natal' OR gin.version<>2 OR (gin.chart->>'approximate')::boolean THEN RAISE EXCEPTION 'generation_input mismatch'; END IF;
   IF NOT app.finish_generation(claimed.id,claimed.lease_token,NULL) THEN RAISE EXCEPTION 'failed generation reject'; END IF;
   IF NOT EXISTS(SELECT FROM app.reading WHERE id=r AND state='failed') OR NOT EXISTS(SELECT FROM app.wallet WHERE id=w AND available=20 AND held=0) THEN RAISE EXCEPTION 'failed generation refund mismatch'; END IF;
   INSERT INTO app.account(email) VALUES(gen_random_uuid()::text||'@example.invalid') RETURNING id INTO u_limit;

@@ -530,6 +530,11 @@ export default function ReadingComposer({offer, quota, session, onSessionChange,
           )}
           <Action title="Haritayı hesapla ve önizle" onPress={previewChart} />
           {chartPreview?.chart && <ChartWheel chart={chartPreview.chart} title="Hesaplanan harita" />}
+          {chartPreview?.chart?.aspects?.length > 0 && (
+            <Text style={ui.muted}>
+              Öne çıkan gezegen açıları: {chartPreview.chart.aspects.slice(0, 5).map(a => `${a.firstBody}-${a.secondBody} (${a.aspect})`).join(' · ')}
+            </Text>
+          )}
           {chartPreview?.returnUtc && <Text style={ui.muted}>Solar Return anı (UTC): {chartPreview.returnUtc}</Text>}
           {chartPreview?.samples?.length > 0 && (
             <Text style={ui.muted}>Örnek geçiş günü sayısı: {chartPreview.samples.length}</Text>

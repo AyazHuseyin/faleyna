@@ -30,6 +30,8 @@ var ist=utc with {Time=new TimeOnly(12,0),Zone="Europe/Istanbul"};
 Check(AstroChart.Calculate(utc).Planets.SequenceEqual(AstroChart.Calculate(ist).Planets),"historical Istanbul UTC+2");
 
 // Solar Return, Transit ve Aşk Uyumu doğrulamaları
+var natalFacts = AstroChart.Calculate(ist);
+Check(natalFacts.Aspects is { Length: > 0 }, "natal internal aspects");
 var srLondon=AstroChart.CalculateSolarReturn(new(ist,2026,51.5,-0.1,"Europe/London",null));
 var srTokyo=AstroChart.CalculateSolarReturn(new(ist,2026,35.68,139.69,"Asia/Tokyo",null));
 Check(srLondon.ReturnUtc==srTokyo.ReturnUtc && srLondon.Chart.Ascendant!=srTokyo.Chart.Ascendant,"solar return location changes houses");

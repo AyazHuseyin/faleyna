@@ -2,13 +2,13 @@ using CosineKitty;
 
 internal sealed record ChartInput(DateOnly Date, TimeOnly? Time, double Latitude, double Longitude, string Zone, int? OffsetMinutes);
 internal sealed record PlanetPosition(string Body, double Longitude);
-internal sealed record ChartFacts(bool Approximate, PlanetPosition[] Planets, double? Ascendant, int[]? WholeSignHouses);
+internal sealed record AspectHit(string FirstBody, string SecondBody, string Aspect, double Orb);
+internal sealed record ChartFacts(bool Approximate, PlanetPosition[] Planets, double? Ascendant, int[]? WholeSignHouses, AspectHit[]? Aspects = null);
 
 internal sealed record SolarReturnInput(ChartInput Birth, int Year, double Latitude, double Longitude, string Zone, int? OffsetMinutes);
 internal sealed record SolarReturnFacts(DateTimeOffset ReturnUtc, ChartFacts Chart);
 
 internal sealed record TransitInput(ChartInput Birth, DateOnly StartDate, DateOnly EndDate);
-internal sealed record AspectHit(string FirstBody, string SecondBody, string Aspect, double Orb);
 internal sealed record TransitDay(DateOnly Date, PlanetPosition[] Planets, AspectHit[] Aspects);
 internal sealed record TransitFacts(ChartFacts Natal, TransitDay[] Samples);
 
@@ -37,7 +37,7 @@ internal static class AstroChart
         return new DateTimeOffset(local,offset).UtcDateTime;
     }
 
-    private static ChartFacts CalculateAt(AstroTime time, double latitude, double longitude, bool hasTime)
+    private static ChartFacts CalculateAt(AstroTime time, double latitude, double longitude, bool hasTime, bool includeAspects = false)
     {
         var planets=Bodies.Select(body=>{
             var vector=Astronomy.GeoVector(body,time,Aberration.Corrected);
@@ -56,13 +56,13 @@ internal static class AstroChart
             var first=(int)(asc.Value/30);
             houses=Enumerable.Range(0,12).Select(i=>(first+i)%12*30).ToArray();
         }
-        return new(!hasTime,planets,asc,houses);
+        return new(!hasTime,planets,asc,houses,includeAspects ? FindInternalAspects(planets,4.0) : null);
     }
 
     public static ChartFacts Calculate(ChartInput input)
     {
         var utc = ResolveUtc(input.Date, input.Time, input.Latitude, input.Longitude, input.Zone, input.OffsetMinutes);
-        return CalculateAt(new AstroTime(utc), input.Latitude, input.Longitude, input.Time.HasValue);
+        return CalculateAt(new AstroTime(utc), input.Latitude, input.Longitude, input.Time.HasValue, true);
     }
 
     public static SolarReturnFacts CalculateSolarReturn(SolarReturnInput input)
@@ -77,7 +77,26 @@ internal static class AstroChart
         var exact=Astronomy.SearchSunLongitude(sunLon, new AstroTime(anchor), 15);
         if (exact is null) throw new ArgumentException("solar_return_not_found");
         var returnUtc=new DateTimeOffset(exact.ToUtcDateTime(), TimeSpan.Zero);
-        return new(returnUtc, CalculateAt(exact, input.Latitude, input.Longitude, true));
+        return new(returnUtc, CalculateAt(exact, input.Latitude, input.Longitude, true, true));
+    }
+
+    private static AspectHit[] FindInternalAspects(PlanetPosition[] planets, double maxOrb)
+    {
+        var hits=new List<AspectHit>();
+        for (int i=0; i<planets.Length; i++)
+        {
+            for (int j=i+1; j<planets.Length; j++)
+            {
+                var diff=Math.Abs(planets[i].Longitude-planets[j].Longitude);
+                if (diff>180) diff=360-diff;
+                foreach (var (name, angle) in MajorAspects)
+                {
+                    var orb=Math.Abs(diff-angle);
+                    if (orb<=maxOrb) hits.Add(new(planets[i].Body,planets[j].Body,name,Math.Round(orb,2)));
+                }
+            }
+        }
+        return hits.OrderBy(h=>h.Orb).Take(12).ToArray();
     }
 
     private static AspectHit[] FindAspects(PlanetPosition[] first, PlanetPosition[] second, double maxOrb)
