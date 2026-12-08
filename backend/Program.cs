@@ -57,6 +57,7 @@ if (builder.Configuration["ServiceRole"] == "generation")
         return new ReadingRouter(claudeReader, geminiReader, routing, s.GetService<ILogger<ReadingRouter>>());
     });
     builder.Services.AddHostedService<GenerationWorker>();
+    builder.Services.AddHostedService<DailyHoroscopeWorker>();
     using var generation = builder.Build();
     await ((IHost)generation).RunAsync();
     return;
