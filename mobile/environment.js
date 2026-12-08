@@ -6,8 +6,8 @@ export const apiBase = __DEV__
 export const simulateNoFill = false;
 
 export const providers = {
-  revenueCatAndroidKey: '',
-  revenueCatIosKey: '',
+  revenueCatAndroidKey: 'goog_YEXomWGcMHiRxnQFVrQBOWrkPby',
+  revenueCatIosKey: 'appl_GpwSIgLzJAzviVwWJWPIWUhRMbD',
   googleWebClientId: '840865810261-sv09ra3k8fpatftap8r3gv6g0ta39bf8.apps.googleusercontent.com',
   googleIosClientId: '',
   admobInterstitialUnitId: Platform.select({android: 'ca-app-pub-9439925710580612/4100726566', ios: ''}),
