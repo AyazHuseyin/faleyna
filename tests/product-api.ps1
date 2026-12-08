@@ -61,11 +61,14 @@ UPDATE app.reading SET state='processing';
 UPDATE app.reading SET state='complete';
 INSERT INTO app.result SELECT id,'{"message":"fixture"}' FROM app.reading;
 "@
-if(@(Fetch 'catalog?clientVersion=1' 200).Count){throw 'Old client saw unsupported offering'}
-$offer=Fetch 'catalog/coffee/advisors?clientVersion=2' 200
-if($offer.amethyst -ne 12 -or $offer.dailyFreeSlots -ne 1){throw 'Offer mismatch'}
+$v1Catalog = @(Fetch 'catalog?clientVersion=1' 200)
+if(@($v1Catalog | Where-Object { $_.kind -eq 'coffee' }).Count){throw 'Old client saw unsupported offering'}
+if(@($v1Catalog | Where-Object { $_.kind -eq 'natal' -and $_.bio }).Count -lt 2){throw 'Seeded advisors or bios missing from catalog'}
+$offers=@(Fetch 'catalog/coffee/advisors?clientVersion=2' 200)
+$sampleOffer=$offers | Where-Object { $_.advisor -eq 'sample' } | Select-Object -First 1
+if($null -eq $sampleOffer -or $sampleOffer.amethyst -ne 12 -or $sampleOffer.dailyFreeSlots -ne 1){throw 'Offer mismatch'}
 foreach($field in $contract.components.schemas.Offer.required){
-    if($null -eq $offer.PSObject.Properties[$field]){throw "Missing v1 DTO property $field"}
+    if($null -eq $sampleOffer.PSObject.Properties[$field]){throw "Missing v1 DTO property $field"}
 }
 Fetch 'catalog/unknown/advisors?clientVersion=2' 404
 Fetch 'catalog?clientVersion=0' 400

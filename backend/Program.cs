@@ -128,7 +128,7 @@ if (app.Environment.IsDevelopment())
 app.MapGet("/health/live", () => Results.Ok());
 app.MapGet("/health/ready", async (NpgsqlDataSource db, CancellationToken ct) =>
 {
-    await using var query = db.CreateCommand("SELECT EXISTS(SELECT FROM app.migration WHERE version=17)");
+    await using var query = db.CreateCommand("SELECT EXISTS(SELECT FROM app.migration WHERE version=18)");
     return await query.ExecuteScalarAsync(ct) is true ? Results.Ok() : Results.StatusCode(503);
 });
 app.Run();

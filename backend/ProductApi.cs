@@ -33,17 +33,20 @@ internal static class ProductApi
     {
         if (clientVersion < 1) return Results.BadRequest();
         await using var cmd = db.CreateCommand("""
-            SELECT k.code,k.title,a.code,a.display_name,o.amethyst,o.daily_free_slots
-            FROM app.kind k JOIN app.offering o ON o.kind=k.code JOIN app.advisor a ON a.code=o.advisor
+            SELECT k.code,k.title,a.code,a.display_name,o.amethyst,o.daily_free_slots,ap.bio
+            FROM app.kind k
+            JOIN app.offering o ON o.kind=k.code
+            JOIN app.advisor a ON a.code=o.advisor
+            LEFT JOIN app.advisor_profile ap ON ap.advisor=a.code
             WHERE k.enabled AND o.enabled AND k.min_client <= $1 AND ($2::text IS NULL OR k.code=$2)
-            ORDER BY k.code,a.code
+            ORDER BY k.code,o.amethyst,a.code
             """);
         cmd.Parameters.AddWithValue(clientVersion);
         cmd.Parameters.Add(new NpgsqlParameter { NpgsqlDbType=NpgsqlTypes.NpgsqlDbType.Text, Value=(object?)kind ?? DBNull.Value });
         var rows = new List<Offer>();
         await using var reader = await cmd.ExecuteReaderAsync(ct);
         while (await reader.ReadAsync(ct))
-            rows.Add(new(reader.GetString(0),reader.GetString(1),reader.GetString(2),reader.GetString(3),reader.GetInt32(4),reader.GetInt32(5)));
+            rows.Add(new(reader.GetString(0),reader.GetString(1),reader.GetString(2),reader.GetString(3),reader.GetInt32(4),reader.GetInt32(5),reader.IsDBNull(6)?null:reader.GetString(6)));
         if (kind is not null && rows.Count == 0)
             return Results.NotFound(new { code="kind_unavailable", message="Bu deneyim şu anda kullanılamıyor.", catalog="/api/v1/catalog" });
         return Results.Ok(rows);
@@ -78,7 +81,7 @@ internal static class ProductApi
         return rows.Count == 0 ? Results.NotFound() : Results.Ok(rows);
     }
 
-    private sealed record Offer(string Kind, string Title, string Advisor, string DisplayName, int Amethyst, int DailyFreeSlots);
+    private sealed record Offer(string Kind, string Title, string Advisor, string DisplayName, int Amethyst, int DailyFreeSlots, string? Bio = null);
     internal sealed record QuoteInput(string Kind,string Advisor);
     internal sealed record Confirmation(Guid RequestKey,string? Note,string[]? Cards, ChartInput? Chart,
         SolarReturnInput? SolarReturn, TransitInput? Transit, CompatibilityInput? Compatibility);

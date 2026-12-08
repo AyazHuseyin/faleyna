@@ -40,7 +40,7 @@ done
   printf "CREATE ROLE faleyna_api LOGIN PASSWORD '%s';\n" "$API_PASSWORD"
   printf '\\endif\n'
   echo 'GRANT USAGE ON SCHEMA app TO faleyna_api;'
-  echo 'GRANT SELECT ON app.kind,app.offering,app.advisor,app.session,app.reading,app.result,app.migration TO faleyna_api;'
+  echo 'GRANT SELECT ON app.kind,app.offering,app.advisor,app.advisor_profile,app.session,app.reading,app.result,app.migration TO faleyna_api;'
   printf "SELECT NOT EXISTS(SELECT FROM pg_roles WHERE rolname='faleyna_worker') AS needed \\gset\n"
   printf '\\if :needed\n'
   printf "CREATE ROLE faleyna_worker LOGIN PASSWORD '%s';\n" "$WORKER_PASSWORD"
