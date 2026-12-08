@@ -286,6 +286,13 @@ try {
     if(!$gotReady){throw 'SignalR outbox event not received'}
 } finally { $ws.Dispose() }
 
+# Zorunlu sürüm politikası uç noktası
+$verAndroid=Fetch 'app/version?platform=android' 200
+if($verAndroid.minVersionCode -lt 69 -or $verAndroid.storeUrl -notlike '*com.faleyna*'){throw 'Android app version policy mismatch'}
+$verIos=Fetch 'app/version?platform=ios' 200
+if($verIos.platform -ne 'ios' -or $verIos.minVersionCode -lt 1){throw 'iOS app version policy mismatch'}
+Fetch 'app/version?platform=other' 400
+
 # Hesap silme ve cüzdan hareketinin anonim korunması
 if((HttpSend 'DELETE' "$BaseUrl/api/v1/profile" $authHdr2).StatusCode -ne 204){throw 'Account delete failed'}
 if((HttpSend 'GET' "$BaseUrl/api/v1/profile" $authHdr2).StatusCode -ne 401){throw 'Deleted account session active'}

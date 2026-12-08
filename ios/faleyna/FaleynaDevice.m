@@ -28,11 +28,15 @@ RCT_EXPORT_MODULE(FaleynaDevice)
 RCT_EXPORT_METHOD(getDeviceInfo:(RCTPromiseResolveBlock)resolve
                   rejecter:(RCTPromiseRejectBlock)reject) {
   NSString *pushToken = [[NSUserDefaults standardUserDefaults] stringForKey:@"faleyna.apns.token"];
+  NSString *bundleVersion = [[NSBundle mainBundle] objectForInfoDictionaryKey:@"CFBundleVersion"] ?: @"1";
+  NSString *shortVersion = [[NSBundle mainBundle] objectForInfoDictionaryKey:@"CFBundleShortVersionString"] ?: @"2.0.0";
   resolve(@{
     @"deviceId": [self stableDeviceId],
     @"platform": @"ios",
     @"osVersion": [[UIDevice currentDevice] systemVersion] ?: @"15",
     @"pushToken": pushToken ?: [NSNull null],
+    @"appVersionCode": @([bundleVersion integerValue]),
+    @"appVersionName": shortVersion,
   });
 }
 

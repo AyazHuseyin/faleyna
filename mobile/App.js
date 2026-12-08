@@ -1,6 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import React, {useEffect, useRef, useState} from 'react';
-import {BackHandler, Linking, Modal, NativeModules, Pressable, SafeAreaView, ScrollView, Text, View} from 'react-native';
+import React, {useCallback, useEffect, useRef, useState} from 'react';
+import {AppState, BackHandler, Linking, Modal, NativeModules, Platform, Pressable, SafeAreaView, ScrollView, Text, View} from 'react-native';
 import {apiRequest, loadSession, subscribeReadingUpdates} from './api';
 import AuthScreen from './AuthScreen';
 import Catalog from './Catalog';
@@ -18,6 +18,20 @@ function parseReadingDeepLink(url) {
   return match ? match[1] : null;
 }
 
+function openStoreUrl(url) {
+  const target = url || 'https://faleyna.com';
+  if (Platform.OS === 'android') {
+    const match = /[?&]id=([^&]+)/.exec(target);
+    if (match) {
+      Linking.openURL(`market://details?id=${match[1]}`).catch(() => {
+        Linking.openURL(target).catch(() => {});
+      });
+      return;
+    }
+  }
+  Linking.openURL(target).catch(() => {});
+}
+
 export default function App() {
   const [page, setPage] = useState(null);
   const [tab, setTab] = useState('home');
@@ -25,10 +39,43 @@ export default function App() {
   const [activeReadingId, setActiveReadingId] = useState(null);
   const [unreadCount, setUnreadCount] = useState(0);
   const [showIntro, setShowIntro] = useState(false);
+  const [forcedUpdate, setForcedUpdate] = useState(null);
   const opening = useRef(false);
+
+  const checkAppVersion = useCallback(async () => {
+    const platform = Platform.OS === 'ios' ? 'ios' : 'android';
+    let localCode = platform === 'android' ? 69 : 1;
+    try {
+      const info = await NativeModules.FaleynaDevice?.getDeviceInfo?.();
+      if (typeof info?.appVersionCode === 'number' && info.appVersionCode > 0) {
+        localCode = info.appVersionCode;
+      }
+    } catch {}
+
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 6000);
+    try {
+      const res = await fetch(`${apiBase}/api/v1/app/version?platform=${platform}`, {
+        headers: {'Cache-Control': 'no-store'},
+        signal: controller.signal,
+      });
+      if (!res.ok) return;
+      const policy = await res.json();
+      if (typeof policy?.minVersionCode === 'number' && localCode < policy.minVersionCode) {
+        setForcedUpdate(policy);
+      } else {
+        setForcedUpdate(null);
+      }
+    } catch {
+      /* Fail open if version check is temporarily unreachable. */
+    } finally {
+      clearTimeout(timer);
+    }
+  }, []);
 
   useEffect(() => {
     preloadDailyAd();
+    checkAppVersion();
     loadSession().then(setSession);
     AsyncStorage.getItem(ONBOARDING_KEY)
       .then(v => {
@@ -46,7 +93,7 @@ export default function App() {
       })
       .catch(() => {});
 
-    const sub = Linking.addEventListener('url', event => {
+    const urlSub = Linking.addEventListener('url', event => {
       const rid = parseReadingDeepLink(event?.url);
       if (rid) {
         setActiveReadingId(rid);
@@ -54,8 +101,14 @@ export default function App() {
         setTab('history');
       }
     });
-    return () => sub.remove();
-  }, []);
+    const appStateSub = AppState.addEventListener('change', state => {
+      if (state === 'active') checkAppVersion();
+    });
+    return () => {
+      urlSub.remove();
+      appStateSub.remove();
+    };
+  }, [checkAppVersion]);
 
   useEffect(() => {
     if (!session?.accessToken) {
@@ -82,6 +135,9 @@ export default function App() {
 
   useEffect(() => {
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (forcedUpdate) {
+        return true;
+      }
       if (page !== null) {
         back();
         return true;
@@ -93,7 +149,7 @@ export default function App() {
       return false;
     });
     return () => sub.remove();
-  }, [page, tab]);
+  }, [page, tab, forcedUpdate]);
 
   async function openDaily(kind) {
     if (opening.current) return;
@@ -113,6 +169,33 @@ export default function App() {
   function dismissIntro() {
     setShowIntro(false);
     AsyncStorage.setItem(ONBOARDING_KEY, '1').catch(() => {});
+  }
+
+  if (forcedUpdate) {
+    return (
+      <SafeAreaView style={ui.safe}>
+        <ScrollView contentContainerStyle={ui.page}>
+          <View style={ui.brandRow}>
+            <Text style={ui.brand}>Faleyna</Text>
+          </View>
+          <View style={ui.card}>
+            <Text accessibilityRole="header" style={ui.title}>
+              Güncelleme Gerekli
+            </Text>
+            <Text style={ui.body}>
+              {forcedUpdate.message ||
+                'Faleyna’nın yeni sürümü hazır. Devam etmek için lütfen uygulamayı mağazadan güncelleyin.'}
+            </Text>
+            <Action
+              variant="primary"
+              title="Mağazadan Güncelle"
+              onPress={() => openStoreUrl(forcedUpdate.storeUrl)}
+            />
+            <Action title="Tekrar Kontrol Et" onPress={checkAppVersion} />
+          </View>
+        </ScrollView>
+      </SafeAreaView>
+    );
   }
 
   return (

@@ -37,6 +37,15 @@ class FaleynaDeviceModule(reactContext: ReactApplicationContext) : ReactContextB
         return created
     }
 
+    private fun buildDeviceMap(pushToken: String?) = Arguments.createMap().apply {
+        putString("deviceId", stableDeviceId())
+        putString("platform", "android")
+        putString("osVersion", Build.VERSION.SDK_INT.toString())
+        putString("pushToken", pushToken)
+        putInt("appVersionCode", BuildConfig.VERSION_CODE)
+        putString("appVersionName", BuildConfig.VERSION_NAME)
+    }
+
     @ReactMethod
     fun getDeviceInfo(promise: Promise) {
         val prefs = reactApplicationContext.getSharedPreferences("faleyna_device", Context.MODE_PRIVATE)
@@ -45,32 +54,14 @@ class FaleynaDeviceModule(reactContext: ReactApplicationContext) : ReactContextB
             FirebaseMessaging.getInstance().token
                 .addOnSuccessListener { liveToken ->
                     prefs.edit().putString("fcm_token", liveToken).apply()
-                    val map = Arguments.createMap().apply {
-                        putString("deviceId", stableDeviceId())
-                        putString("platform", "android")
-                        putString("osVersion", Build.VERSION.SDK_INT.toString())
-                        putString("pushToken", liveToken)
-                    }
-                    promise.resolve(map)
+                    promise.resolve(buildDeviceMap(liveToken))
                 }
                 .addOnFailureListener {
-                    val map = Arguments.createMap().apply {
-                        putString("deviceId", stableDeviceId())
-                        putString("platform", "android")
-                        putString("osVersion", Build.VERSION.SDK_INT.toString())
-                        putString("pushToken", cachedToken)
-                    }
-                    promise.resolve(map)
+                    promise.resolve(buildDeviceMap(cachedToken))
                 }
             return
         }
-        val map = Arguments.createMap().apply {
-            putString("deviceId", stableDeviceId())
-            putString("platform", "android")
-            putString("osVersion", Build.VERSION.SDK_INT.toString())
-            putString("pushToken", cachedToken)
-        }
-        promise.resolve(map)
+        promise.resolve(buildDeviceMap(cachedToken))
     }
 
     @ReactMethod

@@ -37,6 +37,13 @@ services:
       Email__FromAddress: ${EMAIL_FROM_ADDRESS:-destek@faleyna.com}
       Push__WebhookUrl: ${PUSH_WEBHOOK_URL:-}
       Push__WebhookSecret: ${PUSH_WEBHOOK_SECRET:-}
+      App__MinVersionAndroid: ${APP_MIN_VERSION_ANDROID:-69}
+      App__LatestVersionAndroid: ${APP_LATEST_VERSION_ANDROID:-69}
+      App__StoreUrlAndroid: ${APP_STORE_URL_ANDROID:-https://play.google.com/store/apps/details?id=com.faleyna}
+      App__MinVersionIos: ${APP_MIN_VERSION_IOS:-1}
+      App__LatestVersionIos: ${APP_LATEST_VERSION_IOS:-1}
+      App__StoreUrlIos: ${APP_STORE_URL_IOS:-https://faleyna.com}
+      App__UpdateMessage: ${APP_UPDATE_MESSAGE:-}
     ports: ["127.0.0.1:${API_PORT:-15080}:8080"]
     networks: [private, frontend]
     read_only: true

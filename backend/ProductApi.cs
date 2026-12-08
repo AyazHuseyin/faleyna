@@ -7,6 +7,7 @@ internal static class ProductApi
     public static void MapProductApi(this WebApplication app)
     {
         var api = app.MapGroup("/api/v1");
+        api.MapGet("/app/version", AppVersion);
         api.MapGet("/catalog", (int clientVersion, NpgsqlDataSource db, CancellationToken ct) =>
             Catalog(clientVersion, null, db, ct));
         api.MapGet("/catalog/{kind}/advisors", (string kind, int clientVersion, NpgsqlDataSource db, CancellationToken ct) =>
@@ -425,5 +426,25 @@ internal static class ProductApi
         var credited = await cmd.ExecuteScalarAsync(ct);
         if (credited is null) return Results.Unauthorized();
         return Results.Ok(new { credited = credited is true });
+    }
+
+    private static IResult AppVersion(string? platform, IConfiguration config, HttpContext context)
+    {
+        var p = platform?.Trim().ToLowerInvariant();
+        if (p is not ("android" or "ios")) return Results.BadRequest();
+
+        context.Response.Headers.CacheControl = "no-store";
+        var (minKey, latestKey, urlKey, defaultMin, defaultLatest, defaultUrl) = p == "android"
+            ? ("App:MinVersionAndroid", "App:LatestVersionAndroid", "App:StoreUrlAndroid", 69, 69, "https://play.google.com/store/apps/details?id=com.faleyna")
+            : ("App:MinVersionIos", "App:LatestVersionIos", "App:StoreUrlIos", 1, 1, "https://faleyna.com");
+
+        var minVersionCode = config.GetValue<int?>(minKey) ?? defaultMin;
+        var latestVersionCode = config.GetValue<int?>(latestKey) ?? defaultLatest;
+        var storeUrl = string.IsNullOrWhiteSpace(config[urlKey]) ? defaultUrl : config[urlKey]!.Trim();
+        var message = string.IsNullOrWhiteSpace(config["App:UpdateMessage"])
+            ? "Faleyna’nın yeni sürümü hazır. Devam etmek için lütfen uygulamayı mağazadan güncelleyin."
+            : config["App:UpdateMessage"]!.Trim();
+
+        return Results.Ok(new { platform = p, minVersionCode, latestVersionCode, storeUrl, message });
     }
 }
