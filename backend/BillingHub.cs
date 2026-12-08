@@ -68,6 +68,7 @@ internal static class BillingApi
         HttpContext context,
         IConfiguration config,
         NpgsqlDataSource db,
+        EmailQueue emailQueue,
         CancellationToken ct)
     {
         var secret = ResolveWebhookSecret(config);
@@ -116,6 +117,10 @@ internal static class BillingApi
             cmd.Parameters.AddWithValue(opId);
             cmd.Parameters.AddWithValue(pack.Amethyst);
             var applied = await cmd.ExecuteScalarAsync(ct) is true;
+            if (applied)
+            {
+                await TryEnqueuePurchaseThankYouAsync(db, emailQueue, ownerId, pack, ct);
+            }
             return Results.Ok(new { handled = true, type, applied, credited = applied ? pack.Amethyst : 0 });
         }
 
@@ -135,6 +140,40 @@ internal static class BillingApi
         }
 
         return Results.Ok(new { handled = false, type });
+    }
+
+    private static async Task TryEnqueuePurchaseThankYouAsync(
+        NpgsqlDataSource db,
+        EmailQueue emailQueue,
+        Guid ownerId,
+        WalletPack pack,
+        CancellationToken ct)
+    {
+        try
+        {
+            await using var profCmd = db.CreateCommand("SELECT email, display_name, available FROM app.get_profile($1)");
+            profCmd.Parameters.AddWithValue(ownerId);
+            await using var reader = await profCmd.ExecuteReaderAsync(ct);
+            if (!await reader.ReadAsync(ct)) return;
+            var email = reader.IsDBNull(0) ? null : reader.GetString(0);
+            if (string.IsNullOrWhiteSpace(email)) return;
+            var displayName = reader.IsDBNull(1) || string.IsNullOrWhiteSpace(reader.GetString(1))
+                ? "Değerli Kullanıcımız"
+                : reader.GetString(1).Trim();
+            var available = reader.GetInt64(2);
+
+            emailQueue.Enqueue(
+                email,
+                "Faleyna — Ametist Satın Alımınız Tamamlandı",
+                $"Merhaba {displayName},\n\n" +
+                $"Faleyna'dan yaptığınız {pack.Title} ({pack.Amethyst} Ametist) satın alımınız başarıyla tamamlandı ve hesabınıza tanımlandı.\n" +
+                $"Güncel kullanılabilir bakiyeniz: {available} Ametist.\n\n" +
+                $"Keyifli fallar dileriz,\nFaleyna Ekibi\nhttps://faleyna.com/support.html");
+        }
+        catch
+        {
+            // E-posta kuyruğu hatası mağaza webhook onayını engellememelidir.
+        }
     }
 
     internal sealed record RevenueCatEnvelope(RevenueCatEvent? Event);
