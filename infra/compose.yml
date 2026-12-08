@@ -27,6 +27,16 @@ services:
       ConnectionStrings__Faleyna: Host=db;Database=faleyna;Username=faleyna_api;Password=${API_PASSWORD:?};Timeout=4
       ASPNETCORE_HTTP_PORTS: "8080"
       Logging__LogLevel__Microsoft.AspNetCore.Hosting.Diagnostics: Warning
+      Auth__GoogleClientId: ${AUTH_GOOGLE_CLIENT_ID:-}
+      Auth__AppleClientId: ${AUTH_APPLE_CLIENT_ID:-}
+      Billing__RevenueCatWebhookSecret: ${REVENUECAT_WEBHOOK_SECRET:-}
+      Email__SmtpHost: ${EMAIL_SMTP_HOST:-}
+      Email__SmtpPort: ${EMAIL_SMTP_PORT:-587}
+      Email__SmtpUser: ${EMAIL_SMTP_USER:-}
+      Email__SmtpPassword: ${EMAIL_SMTP_PASSWORD:-}
+      Email__FromAddress: ${EMAIL_FROM_ADDRESS:-destek@faleyna.com}
+      Push__WebhookUrl: ${PUSH_WEBHOOK_URL:-}
+      Push__WebhookSecret: ${PUSH_WEBHOOK_SECRET:-}
     ports: ["127.0.0.1:${API_PORT:-15080}:8080"]
     networks: [private, frontend]
     read_only: true
