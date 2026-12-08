@@ -29,7 +29,7 @@ android {
         }
     }
     buildTypes {
-        debug { applicationIdSuffix ".preview" }
+        debug { }
         release {
             minifyEnabled false
             if (signingConfigs.release.storeFile != null) {
