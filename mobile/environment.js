@@ -10,6 +10,6 @@ export const providers = {
   revenueCatIosKey: '',
   googleWebClientId: '',
   googleIosClientId: '',
-  admobInterstitialUnitId: '',
-  admobRewardedUnitId: '',
+  admobInterstitialUnitId: Platform.select({android: 'ca-app-pub-9439925710580612/4100726566', ios: ''}),
+  admobRewardedUnitId: Platform.select({android: 'ca-app-pub-9439925710580612/4787122277', ios: ''}),
 };
