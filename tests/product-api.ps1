@@ -246,19 +246,19 @@ if(@($notifs.items).Count -lt 2){throw 'Notifications list missing'}
 
 # 014: Cüzdan paketleri, RevenueCat webhook mutabakatı/iadesi ve SignalR Outbox
 $packs=(HttpSend 'GET' "$BaseUrl/api/v1/wallet/packs" @{}).Content | ConvertFrom-Json
-if(@($packs).Count -lt 4 -or $packs[0].productId -ne 'amethyst_30'){throw 'Wallet packs mismatch'}
+if(@($packs).Count -lt 5 -or $packs[0].productId -ne 'purchase_50' -or $packs[1].productId -ne 'purchase_101' -or $packs[1].amethyst -ne 100){throw 'Wallet packs mismatch'}
 AuthPost 'webhooks/revenuecat' @{event=@{type='INITIAL_PURCHASE'}} 401 @{Authorization='Bearer wrong-secret'}
 $rcHdr=@{Authorization='Bearer test-rc-webhook-secret'}
-$rcBuy=@{event=@{id='rc-evt-1';type='INITIAL_PURCHASE';app_user_id="$($reg.accountId)";product_id='amethyst_30';store='PLAY_STORE';transaction_id='gpa-tx-100'}}
+$rcBuy=@{event=@{id='rc-evt-1';type='INITIAL_PURCHASE';app_user_id="$($reg.accountId)";product_id='purchase_50';store='PLAY_STORE';transaction_id='gpa-tx-100'}}
 $buy1=AuthPost 'webhooks/revenuecat' $rcBuy 200 $rcHdr
 $buy2=AuthPost 'webhooks/revenuecat' $rcBuy 200 $rcHdr
-if(!$buy1.applied -or $buy1.credited -ne 30 -or $buy2.applied){throw 'RevenueCat purchase idempotency mismatch'}
+if(!$buy1.applied -or $buy1.credited -ne 50 -or $buy2.applied){throw 'RevenueCat purchase idempotency mismatch'}
 $walAfterBuy=(HttpSend 'GET' "$BaseUrl/api/v1/wallet" $authHdr2).Content | ConvertFrom-Json
-if($walAfterBuy.available -ne 32){throw 'Wallet balance after purchase mismatch'}
-$rcRef=@{event=@{id='rc-ref-1';type='CANCELLATION';app_user_id="$($reg.accountId)";product_id='amethyst_30';store='PLAY_STORE';transaction_id='gpa-tx-100'}}
+if($walAfterBuy.available -ne 52){throw 'Wallet balance after purchase mismatch'}
+$rcRef=@{event=@{id='rc-ref-1';type='CANCELLATION';app_user_id="$($reg.accountId)";product_id='purchase_50';store='PLAY_STORE';transaction_id='gpa-tx-100'}}
 $ref1=AuthPost 'webhooks/revenuecat' $rcRef 200 $rcHdr
 $ref2=AuthPost 'webhooks/revenuecat' $rcRef 200 $rcHdr
-if(!$ref1.applied -or $ref1.reversed -ne 30 -or $ref1.owed -ne 0 -or $ref2.applied){throw 'RevenueCat refund mismatch'}
+if(!$ref1.applied -or $ref1.reversed -ne 50 -or $ref1.owed -ne 0 -or $ref2.applied){throw 'RevenueCat refund mismatch'}
 $walAfterRef=(HttpSend 'GET' "$BaseUrl/api/v1/wallet" $authHdr2).Content | ConvertFrom-Json
 if($walAfterRef.available -ne 2){throw 'Wallet balance after refund mismatch'}
 

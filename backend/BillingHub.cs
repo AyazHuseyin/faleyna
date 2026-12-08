@@ -11,10 +11,11 @@ internal static class BillingApi
 {
     public static readonly WalletPack[] DefaultPacks =
     [
-        new("amethyst_30", "30 Ametist", 30),
-        new("amethyst_75", "75 Ametist", 75),
-        new("amethyst_180", "180 Ametist", 180),
-        new("amethyst_400", "400 Ametist", 400),
+        new("purchase_50", "50 Ametist", 50),
+        new("purchase_101", "100 Ametist", 100),
+        new("purchase_250", "250 Ametist", 250),
+        new("purchase_500", "500 Ametist", 500),
+        new("purchase_1000", "1000 Ametist", 1000),
     ];
 
     public static void MapBillingApi(this WebApplication app)
