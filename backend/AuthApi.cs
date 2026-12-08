@@ -194,7 +194,8 @@ internal sealed class SmtpEmailDispatcher(EmailQueue queue, IConfiguration confi
             try
             {
                 var port = config.GetValue<int?>("Email:SmtpPort") ?? 587;
-                var from = config["Email:FromAddress"] ?? "destek@faleyna.com";
+                var fromAddress = (config["Email:FromAddress"] ?? "destek@faleyna.com").Trim();
+                var fromName = (config["Email:FromName"] ?? "Faleyna").Trim();
                 var user = config["Email:SmtpUser"];
                 var pass = config["Email:SmtpPassword"];
                 var passFile = config["Email:SmtpPasswordFile"];
@@ -205,7 +206,25 @@ internal sealed class SmtpEmailDispatcher(EmailQueue queue, IConfiguration confi
                 if (!string.IsNullOrWhiteSpace(user) && !string.IsNullOrWhiteSpace(pass))
                     client.Credentials = new NetworkCredential(user.Trim(), pass);
 
-                using var mail = new MailMessage(from.Trim(), item.To, item.Subject, item.Body);
+                var sender = new MailAddress(fromAddress, fromName, System.Text.Encoding.UTF8);
+                var recipient = new MailAddress(item.To.Trim());
+                using var mail = new MailMessage(sender, recipient)
+                {
+                    Subject = item.Subject,
+                    SubjectEncoding = System.Text.Encoding.UTF8,
+                    BodyEncoding = System.Text.Encoding.UTF8,
+                    HeadersEncoding = System.Text.Encoding.UTF8,
+                    Body = item.Body,
+                    IsBodyHtml = false
+                };
+                mail.ReplyToList.Add(sender);
+                var domain = fromAddress.Contains('@') ? fromAddress.Split('@')[1] : "faleyna.com";
+                mail.Headers.Add("Message-ID", $"<{Guid.NewGuid():N}@{domain}>");
+                mail.AlternateViews.Add(AlternateView.CreateAlternateViewFromString(
+                    item.Body, System.Text.Encoding.UTF8, System.Net.Mime.MediaTypeNames.Text.Plain));
+                mail.AlternateViews.Add(AlternateView.CreateAlternateViewFromString(
+                    BuildHtmlBody(item.Subject, item.Body), System.Text.Encoding.UTF8, System.Net.Mime.MediaTypeNames.Text.Html));
+
                 await client.SendMailAsync(mail, stoppingToken);
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
@@ -217,6 +236,31 @@ internal sealed class SmtpEmailDispatcher(EmailQueue queue, IConfiguration confi
                 log.LogWarning("E-posta gönderimi geçici bir hata aldı.");
             }
         }
+    }
+
+    private static string BuildHtmlBody(string subject, string plainText)
+    {
+        var encodedSubject = System.Net.WebUtility.HtmlEncode(subject);
+        var paragraphs = string.Join("",
+            plainText.Split('\n', StringSplitOptions.None)
+                .Select(line => string.IsNullOrWhiteSpace(line)
+                    ? "<br/>"
+                    : $"<p style=\"margin:0 0 12px 0;line-height:1.6;color:#2b2338;\">{System.Net.WebUtility.HtmlEncode(line)}</p>"));
+
+        return $"""
+            <!DOCTYPE html>
+            <html lang="tr">
+            <head><meta charset="utf-8"><title>{encodedSubject}</title></head>
+            <body style="margin:0;padding:24px;background:#f7f4fb;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;">
+              <div style="max-width:540px;margin:0 auto;background:#ffffff;border-radius:14px;padding:28px;border:1px solid #eadff6;">
+                <div style="font-size:18px;font-weight:700;color:#4a2574;margin-bottom:16px;">Faleyna</div>
+                <div style="font-size:15px;">{paragraphs}</div>
+                <hr style="border:none;border-top:1px solid #efe7f7;margin:20px 0 12px 0;"/>
+                <div style="font-size:12px;color:#7b6f8d;">Faleyna • https://faleyna.com</div>
+              </div>
+            </body>
+            </html>
+            """;
     }
 }
 
@@ -287,7 +331,10 @@ internal static class AuthApi
         cmd.Parameters.AddWithValue(AuthSession.HashSecret(code));
         cmd.Parameters.AddWithValue(CodeTtl);
         var accountId = (Guid)(await cmd.ExecuteScalarAsync(ct))!;
-        emailQueue.Enqueue(input.Email, "Faleyna e-posta doğrulama kodunuz", $"Doğrulama kodunuz: {code}\nBu kod 15 dakika geçerlidir.");
+        emailQueue.Enqueue(
+            input.Email,
+            "Faleyna E-posta Doğrulama Kodunuz",
+            $"Merhaba,\n\nFaleyna hesabınızı doğrulamak için tek kullanımlık kodunuz: {code}\nBu kod 15 dakika boyunca geçerlidir.\n\nBu işlemi siz başlatmadıysanız bu e-postayı güvenle yok sayabilirsiniz.\n\nFaleyna Ekibi");
         return Results.Created($"/api/v1/profile", new { accountId, verificationRequired = true });
     }
 
@@ -311,7 +358,10 @@ internal static class AuthApi
         cmd.Parameters.AddWithValue(AuthSession.HashSecret(code));
         cmd.Parameters.AddWithValue(CodeTtl);
         if (await cmd.ExecuteScalarAsync(ct) is Guid)
-            emailQueue.Enqueue(input.Email, "Faleyna e-posta doğrulama kodunuz", $"Doğrulama kodunuz: {code}\nBu kod 15 dakika geçerlidir.");
+            emailQueue.Enqueue(
+            input.Email,
+            "Faleyna E-posta Doğrulama Kodunuz",
+            $"Merhaba,\n\nFaleyna hesabınızı doğrulamak için tek kullanımlık kodunuz: {code}\nBu kod 15 dakika boyunca geçerlidir.\n\nBu işlemi siz başlatmadıysanız bu e-postayı güvenle yok sayabilirsiniz.\n\nFaleyna Ekibi");
         return Results.NoContent();
     }
 
@@ -381,7 +431,10 @@ internal static class AuthApi
         cmd.Parameters.AddWithValue(AuthSession.HashSecret(code));
         cmd.Parameters.AddWithValue(CodeTtl);
         if (await cmd.ExecuteScalarAsync(ct) is Guid)
-            emailQueue.Enqueue(input.Email, "Faleyna parola sıfırlama kodunuz", $"Parola sıfırlama kodunuz: {code}\nBu kod 15 dakika geçerlidir.");
+            emailQueue.Enqueue(
+                input.Email,
+                "Faleyna Parola Sıfırlama Kodunuz",
+                $"Merhaba,\n\nFaleyna hesap parolanızı sıfırlamak için tek kullanımlık kodunuz: {code}\nBu kod 15 dakika boyunca geçerlidir.\n\nBu talebi siz oluşturmadıysanız parolanız değişmeyecektir.\n\nFaleyna Ekibi");
         return Results.NoContent();
     }
 
