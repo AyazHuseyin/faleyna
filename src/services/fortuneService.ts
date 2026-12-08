@@ -409,10 +409,16 @@ async function sendLoveCompatibility(payload: LoveCompatibilityPayload): Promise
 
 /* ---------- ✨ Günlük Niyet ---------- */
 export const getDailyIntention = async (): Promise<DailyIntentionDto> => {
-  const res = await api.get('/daily/intention?locale=tr');
-  const body = String(res.data?.body || '').trim();
-  if (!body) throw new Error('Niyet verisi alınamadı.');
-  return { id: String(res.data?.day || istanbulTodayYmd()), text: body };
+  try {
+    const res = await api.get('/daily/intention?locale=tr');
+    const body = String(res.data?.body || '').trim();
+    if (!body) throw new Error('Niyet verisi alınamadı.');
+    return { id: String(res.data?.day || istanbulTodayYmd()), text: body };
+  } catch (err: any) {
+    const serverMessage = err?.response?.data?.message;
+    if (serverMessage) throw new Error(String(serverMessage));
+    throw err;
+  }
 };
 
 /* ---------- Detail & Feedback ---------- */
@@ -471,11 +477,15 @@ export const getDailyCard = async (): Promise<DailyCardDto> => {
   const day = String(d.day || istanbulTodayYmd());
   await AsyncStorage.setItem(DAILY_CARD_DAY_KEY, day).catch(() => {});
   const cardCode = String(d.card || '');
-  const title = formatCardPretty(cardCode) || 'Günün Kartı';
+  const title = String(d.title || '').trim() || formatCardPretty(cardCode) || 'Günün Kartı';
+  const aiMessage = String(d.message || '').trim();
+  const aiMotto = String(d.motto || '').trim();
   return {
     title,
-    message: `Bugünün enerjisi sana "${title}" kartını getirdi. Sezgilerine güven, karşına çıkan işaretleri dinginlikle fark et ve kalbinin yönünü dinle.`,
-    motto: `${title} • İçsel sezgin bugünkü en güçlü pusulan.`,
+    message:
+      aiMessage ||
+      `Bugünün enerjisi sana "${title}" kartını getirdi. Sezgilerine güven, karşına çıkan işaretleri dinginlikle fark et ve kalbinin yönünü dinle.`,
+    motto: aiMotto || `${title} • İçsel sezgin bugünkü en güçlü pusulan.`,
     date: day,
     alreadyOpened: Boolean(d.alreadyDrawn),
   };

@@ -58,6 +58,7 @@ if (builder.Configuration["ServiceRole"] == "generation")
     });
     builder.Services.AddHostedService<GenerationWorker>();
     builder.Services.AddHostedService<DailyHoroscopeWorker>();
+    builder.Services.AddHostedService<DailyAiRequestWorker>();
     using var generation = builder.Build();
     await ((IHost)generation).RunAsync();
     return;
