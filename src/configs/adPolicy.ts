@@ -56,7 +56,7 @@ export const DEFAULT_AD_POLICY = {
     balance: {
       enabled: true,
       cooldownMs: 90 * 1000,
-      dailyLimit: 10,
+      dailyLimit: 4,
       rewardPerAd: 5, // ametist
     },
     
@@ -88,7 +88,7 @@ const AD_POLICY_STORAGE_KEY = 'adPolicy';
 const AD_POLICY_VERSION_KEY = 'adPolicyVersion';
 
 // Current policy version (backend'den gelen version ile karşılaştırılır)
-const CURRENT_POLICY_VERSION = '1.0.0';
+const CURRENT_POLICY_VERSION = '1.0.1';
 
 class AdPolicyManager {
   private policy: AdPolicy = DEFAULT_AD_POLICY;

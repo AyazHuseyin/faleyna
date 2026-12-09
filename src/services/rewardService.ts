@@ -3,7 +3,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import api from './api';
 import { EUROPE_ISTANBUL } from '../utils/turkeyCoords';
 
-const DAILY_CAP = 10;
+const DAILY_CAP = 4;
 const REWARD_PER_AD = 5;
 const STORAGE_KEY = 'faleyna.adReward.daily.v1';
 
