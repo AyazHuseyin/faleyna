@@ -38,6 +38,22 @@ const YELLOW = '#e7a96a';
 export default function StarMapScreen() {
   const route = useRoute<StarMapRouteProp>();
   const { advisorId, advisorPrice } = route.params;
+  const chartKind: 'natal' | 'career_astro' | 'lunar' | 'karmic' =
+    (route.name as string) === 'CareerAstro'
+      ? 'career_astro'
+      : (route.name as string) === 'LunarAstro'
+      ? 'lunar'
+      : (route.name as string) === 'KarmicAstro'
+      ? 'karmic'
+      : 'natal';
+  const chartTitle =
+    chartKind === 'career_astro'
+      ? 'Kariyer & Para Astrolojisi'
+      : chartKind === 'lunar'
+      ? 'Yeniay & Dolunay Etkisi'
+      : chartKind === 'karmic'
+      ? 'Karmik Astroloji'
+      : 'Yıldız Haritan';
 
   const [loading, setLoading] = useState(false);
   const [alertVisible, setAlertVisible] = useState(false);
@@ -83,7 +99,7 @@ export default function StarMapScreen() {
       setModalVisible(false);
       setLoading(true);
 
-      await fortuneService.sendStarMapFortune({
+      const payload = {
         advisorId,
         advisorPrice,
         birthDate: birthDate.toISOString(),
@@ -92,7 +108,12 @@ export default function StarMapScreen() {
         district: selectedDistrict,
         gender: selectedGender,
         intention,
-      });
+      };
+      if (chartKind === 'natal') {
+        await fortuneService.sendStarMapFortune(payload);
+      } else {
+        await fortuneService.sendChartFocusFortune(chartKind, payload);
+      }
 
       setAlertMessage('İsteğiniz alındı. Yorumunuz kısa sürde hazır olacak.');
     } catch (err: any) {
@@ -109,7 +130,7 @@ export default function StarMapScreen() {
       <Layout showHeader showFooter>
         <View style={styles.container}>
           <View style={styles.titleBox}>
-            <Text style={styles.title}>Yıldız Haritan</Text>
+            <Text style={styles.title}>{chartTitle}</Text>
             <View style={styles.titleLine} />
             <View style={styles.descriptionBox}>
               <View style={styles.descriptionRow}>

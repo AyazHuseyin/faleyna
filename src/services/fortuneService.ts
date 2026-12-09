@@ -510,6 +510,202 @@ export const markFortuneRead = async (fortuneId: string): Promise<boolean> => {
   }
 };
 
+/* ---------- El Falı ---------- */
+export const uploadPalmFortune = async (
+  advisorId: string | number,
+  images: { uri: string; name?: string; type?: string }[],
+  _advisorPrice: number
+): Promise<any> => {
+  try {
+    const valid = images.filter((i) => !!i?.uri).slice(0, 3);
+    if (valid.length < 3) {
+      throw new Error('Lütfen en az 3 avuç içi fotoğrafı seçin.');
+    }
+    const quote = await createQuote('palm', advisorId);
+    const formData = new FormData();
+    formData.append('requestKey', newUuid());
+    formData.append('note', '');
+    valid.forEach((img, i) => {
+      formData.append(`photo${i + 1}`, {
+        uri: Platform.OS === 'android' ? img.uri : img.uri.replace('file://', ''),
+        name: img.name || `palm_${i + 1}.jpg`,
+        type: img.type || 'image/jpeg',
+      } as any);
+    });
+    const res = await api.post(`/quotes/${quote.id}/confirm-coffee`, formData, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+      timeout: 30000,
+    });
+    eventBus.emit('balanceGuncellendi', undefined);
+    return { success: true, readingId: res.data?.readingId };
+  } catch (err) {
+    throw friendlyError(err);
+  }
+};
+
+/* ---------- Katina / İskambil / Melek Kartları ---------- */
+export const getDeckCards = async (deck: 'katina' | 'iskambil' | 'angel') => {
+  const res = await api.get<Array<{ code: string; assetKey: string; title: string }>>(`/decks/${deck}/cards`);
+  return (res.data || []).map((c, idx) => ({
+    id: idx + 1,
+    code: c.code,
+    name: c.title || formatCardPretty(c.code),
+    imageUrl: 'tarot-card.png',
+  }));
+};
+
+export const sendDeckFortune = async (
+  kind: 'katina' | 'iskambil' | 'angel',
+  payload: { advisorId: string | number; selectedCards: string[]; intention?: string }
+): Promise<any> => {
+  try {
+    const quote = await createQuote(kind, payload.advisorId);
+    const res = await api.post(`/quotes/${quote.id}/confirm`, {
+      requestKey: newUuid(),
+      note: (payload.intention || '').trim(),
+      cards: payload.selectedCards.slice(0, 3),
+    });
+    eventBus.emit('balanceGuncellendi', undefined);
+    return { success: true, readingId: res.data?.readingId };
+  } catch (err) {
+    throw friendlyError(err);
+  }
+};
+
+/* ---------- Numeroloji ---------- */
+export const sendNumerologyFortune = async (payload: {
+  advisorId: string | number;
+  fullName: string;
+  birthDate: Date | string;
+  focus?: string;
+}): Promise<any> => {
+  try {
+    const quote = await createQuote('numerology', payload.advisorId);
+    const note = `Ad Soyad: ${payload.fullName.trim()}\nDoğum Tarihi: ${toYmd(payload.birthDate)}${
+      payload.focus?.trim() ? `\nOdak / Niyet: ${payload.focus.trim()}` : ''
+    }`;
+    const res = await api.post(`/quotes/${quote.id}/confirm`, {
+      requestKey: newUuid(),
+      note,
+      cards: [],
+    });
+    eventBus.emit('balanceGuncellendi', undefined);
+    return { success: true, readingId: res.data?.readingId };
+  } catch (err) {
+    throw friendlyError(err);
+  }
+};
+
+/* ---------- Kariyer / Lunar / Karmik Astroloji ---------- */
+export const sendChartFocusFortune = async (
+  kind: 'career_astro' | 'lunar' | 'karmic',
+  payload: any
+): Promise<any> => {
+  try {
+    const { lat, lon } = resolveTurkeyCoords(payload.city);
+    const quote = await createQuote(kind, payload.advisorId);
+    const res = await api.post(`/quotes/${quote.id}/confirm`, {
+      requestKey: newUuid(),
+      chart: {
+        date: toYmd(payload.birthDate),
+        time: payload.isTimeKnown === false ? null : toHms(payload.birthTime),
+        latitude: lat,
+        longitude: lon,
+        zone: EUROPE_ISTANBUL,
+      },
+    });
+    eventBus.emit('balanceGuncellendi', undefined);
+    return { success: true, readingId: res.data?.readingId };
+  } catch (err) {
+    throw friendlyError(err);
+  }
+};
+
+/* ---------- Canlı Gökyüzü, Burç Ekstra, Seri, Sarkac, Rüya Sözlüğü, Mini Uyum, Yükselen ---------- */
+export const getLiveSky = async () => {
+  const res = await api.get('/daily/sky');
+  return res.data;
+};
+
+export const getHoroscopeExtra = async (sign: string) => {
+  const trSign = SIGN_TO_TR[sign.toLowerCase()] || sign.toLowerCase();
+  const res = await api.get(`/daily/horoscope-extra?sign=${encodeURIComponent(trSign)}`);
+  return res.data;
+};
+
+export const getMiniCompatibility = async (signA: string, signB: string) => {
+  const a = SIGN_TO_TR[signA.toLowerCase()] || signA.toLowerCase();
+  const b = SIGN_TO_TR[signB.toLowerCase()] || signB.toLowerCase();
+  const res = await api.get(`/daily/mini-compat?a=${encodeURIComponent(a)}&b=${encodeURIComponent(b)}`);
+  return res.data;
+};
+
+export const getDailyCheckinStatus = async () => {
+  const res = await api.get('/daily/checkin');
+  return res.data;
+};
+
+export const claimDailyCheckin = async () => {
+  const res = await api.post('/daily/checkin');
+  eventBus.emit('balanceGuncellendi', undefined);
+  return res.data;
+};
+
+export const askPendulum = async (question: string, fromAd = false) => {
+  try {
+    const res = await api.post('/daily/pendulum', { question, fromAd });
+    return res.data;
+  } catch (err: any) {
+    if (err?.response?.status === 429 && err?.response?.data?.needsAd) {
+      const error: any = new Error(err.response.data.message || 'Reklam izlemeniz gerekiyor.');
+      error.needsAd = true;
+      throw error;
+    }
+    throw friendlyError(err);
+  }
+};
+
+export const searchDreamSymbols = async (q = '') => {
+  const res = await api.get(`/daily/dream-symbols?q=${encodeURIComponent(q)}`);
+  return res.data as Array<{ slug: string; title: string; summary: string }>;
+};
+
+export const calculateRisingSign = async (payload: {
+  birthDate: Date | string;
+  birthTime: Date | string | null;
+  isTimeKnown: boolean;
+  city: string;
+}) => {
+  try {
+    const { lat, lon } = resolveTurkeyCoords(payload.city);
+    const res = await api.post('/astrology/rising-calc', {
+      date: toYmd(payload.birthDate),
+      time:
+        payload.isTimeKnown && payload.birthTime
+          ? toHms(
+              payload.birthTime instanceof Date
+                ? payload.birthTime.toTimeString().slice(0, 5)
+                : payload.birthTime
+            )
+          : null,
+      latitude: lat,
+      longitude: lon,
+      zone: EUROPE_ISTANBUL,
+    });
+    return res.data as {
+      approximate: boolean;
+      sunSign: string;
+      sunDegree: number;
+      moonSign: string;
+      moonDegree: number;
+      risingSign: string | null;
+      risingDegree: number | null;
+    };
+  } catch (err) {
+    throw friendlyError(err);
+  }
+};
+
 /* ---------- Export Object ---------- */
 const fortuneService = {
   getFortuneTypes: async (): Promise<any[]> => {
@@ -535,6 +731,19 @@ const fortuneService = {
   sendTransitFortune,
   sendDreamFortune,
   sendLoveCompatibility,
+  uploadPalmFortune,
+  getDeckCards,
+  sendDeckFortune,
+  sendNumerologyFortune,
+  sendChartFocusFortune,
+  getLiveSky,
+  getHoroscopeExtra,
+  getMiniCompatibility,
+  getDailyCheckinStatus,
+  claimDailyCheckin,
+  askPendulum,
+  searchDreamSymbols,
+  calculateRisingSign,
   getDailyIntention,
   getFortuneDetail,
   submitFortuneFeedback,

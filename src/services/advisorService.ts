@@ -7,16 +7,32 @@ export type KindCode =
   | 'coffee'
   | 'tarot'
   | 'dream'
+  | 'palm'
+  | 'katina'
+  | 'iskambil'
+  | 'angel'
+  | 'numerology'
   | 'natal'
   | 'solar'
   | 'transit'
-  | 'compatibility';
+  | 'compatibility'
+  | 'career_astro'
+  | 'lunar'
+  | 'karmic';
 
 export const KIND_ORDER: KindCode[] = [
   'coffee',
+  'palm',
   'tarot',
+  'katina',
+  'iskambil',
+  'angel',
   'dream',
+  'numerology',
   'natal',
+  'career_astro',
+  'lunar',
+  'karmic',
   'solar',
   'transit',
   'compatibility',
@@ -73,6 +89,54 @@ export const KIND_META: Record<
     route: 'Compatibility',
     description: 'İki kişinin haritası arasındaki uyumu analiz et.',
   },
+  palm: {
+    name: 'El Falı',
+    iconUrl: 'palm.png',
+    route: 'PalmUpload',
+    description: 'Avuç içi çizgilerinle karakter ve kader mesajlarını oku.',
+  },
+  katina: {
+    name: 'Katina Aşk Falı',
+    iconUrl: 'katina.png',
+    route: 'KatinaSelection',
+    description: 'Katina aşk destesinden seçeceğin 3 kartla kalbinin yolunu gör.',
+  },
+  iskambil: {
+    name: 'İskambil Falı',
+    iconUrl: 'iskambil.png',
+    route: 'IskambilSelection',
+    description: 'Geleneksel iskambil destesiyle yakın dönem kısmetini keşfet.',
+  },
+  angel: {
+    name: 'Melek Kartları',
+    iconUrl: 'angel.png',
+    route: 'AngelSelection',
+    description: 'Seçtiğin 3 melek kartıyla şefkatli ve şifalı mesajlar al.',
+  },
+  numerology: {
+    name: 'Numeroloji',
+    iconUrl: 'numerology.png',
+    route: 'Numerology',
+    description: 'Adın ve doğum tarihinle Yaşam Yolu ve Kader Sayını çöz.',
+  },
+  career_astro: {
+    name: 'Kariyer & Para',
+    iconUrl: 'career_astro.png',
+    route: 'CareerAstro',
+    description: 'İş, meslek, yetenekler ve finansal büyüme haritanı incele.',
+  },
+  lunar: {
+    name: 'Yeniay & Dolunay',
+    iconUrl: 'lunar.png',
+    route: 'LunarAstro',
+    description: 'Güncel Ay döngüsünün haritana özel duygusal etkisini öğren.',
+  },
+  karmic: {
+    name: 'Karmik Astroloji',
+    iconUrl: 'karmic.png',
+    route: 'KarmicAstro',
+    description: 'Ay Düğümleri ve ruhsal derslerinle yaşam amacını keşfet.',
+  },
 };
 
 export interface CatalogOffer {
@@ -119,6 +183,28 @@ const NAME_TO_KIND: Record<string, KindCode> = {
   compatibility: 'compatibility',
   'aşk uyumu': 'compatibility',
   'ask uyumu': 'compatibility',
+  palm: 'palm',
+  'el falı': 'palm',
+  'el fali': 'palm',
+  katina: 'katina',
+  'katina aşk falı': 'katina',
+  'katina ask fali': 'katina',
+  iskambil: 'iskambil',
+  'iskambil falı': 'iskambil',
+  'iskambil fali': 'iskambil',
+  angel: 'angel',
+  'melek kartları': 'angel',
+  'melek kartlari': 'angel',
+  numerology: 'numerology',
+  numeroloji: 'numerology',
+  career_astro: 'career_astro',
+  'kariyer & para': 'career_astro',
+  'kariyer & para astrolojisi': 'career_astro',
+  lunar: 'lunar',
+  'yeniay & dolunay': 'lunar',
+  'yeniay & dolunay etkisi': 'lunar',
+  karmic: 'karmic',
+  'karmik astroloji': 'karmic',
 };
 
 export function kindFromDisplayName(name?: string | null): KindCode | null {

@@ -40,6 +40,14 @@ const YELLOW = '#e7a96a';
 export default function TarotCardSelectionScreen() {
   const route = useRoute<TarotCardSelectionRouteProp>();
   const { advisorId, advisorPrice } = route.params;
+  const deckKind: 'tarot' | 'katina' | 'iskambil' | 'angel' =
+    (route.name as string) === 'KatinaSelection'
+      ? 'katina'
+      : (route.name as string) === 'IskambilSelection'
+      ? 'iskambil'
+      : (route.name as string) === 'AngelSelection'
+      ? 'angel'
+      : 'tarot';
 
   const [loading, setLoading] = useState(true);
   const [tarotCards, setTarotCards] = useState<{ id: string; imageUrl: string }[]>([]);
@@ -64,9 +72,16 @@ export default function TarotCardSelectionScreen() {
   useEffect(() => {
     const fetchTarotCards = async () => {
       try {
-        const res = await fortuneService.getTarotCards();
-        if (res.success && Array.isArray(res.data)) {
-          setTarotCards(res.data.sort(() => Math.random() - 0.5));
+        if (deckKind === 'tarot') {
+          const res = await fortuneService.getTarotCards();
+          if (res.success && Array.isArray(res.data)) {
+            setTarotCards(res.data.sort(() => Math.random() - 0.5));
+          }
+        } else {
+          const cards = await fortuneService.getDeckCards(deckKind);
+          setTarotCards(
+            cards.map(c => ({ id: c.code, imageUrl: c.imageUrl })).sort(() => Math.random() - 0.5)
+          );
         }
       } catch (e) {
         // Silenterror(e);
@@ -75,7 +90,7 @@ export default function TarotCardSelectionScreen() {
       }
     };
     fetchTarotCards();
-  }, []);
+  }, [deckKind]);
 
   const toggleCard = (id: string) => {
     setSelectedCards(prev =>
@@ -114,12 +129,19 @@ export default function TarotCardSelectionScreen() {
     try {
       setModalLoading(true);
       const cardIdsAsString = selectedCards.map(id => id.toString());
-      const res = await fortuneService.sendTarotFortune(
-        cardIdsAsString,
-        comment,
-        advisorId.toString(),
-        advisorPrice
-      );
+      const res =
+        deckKind === 'tarot'
+          ? await fortuneService.sendTarotFortune(
+              cardIdsAsString,
+              comment,
+              advisorId.toString(),
+              advisorPrice
+            )
+          : await fortuneService.sendDeckFortune(deckKind, {
+              advisorId,
+              selectedCards: cardIdsAsString,
+              intention: comment,
+            });
 
       setAlertMessage(res.success ? 'İsteğiniz alındı. Yorumunuz kısa sürde hazır olacak.' : res.message || 'Hata');
       setAlertVisible(true);

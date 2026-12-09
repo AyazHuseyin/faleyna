@@ -34,9 +34,9 @@ internal static class ReadingSafety
         TimeSpan.FromMilliseconds(100));
 
     public static bool ValidateMaterial(ReadingMaterial m) =>
-        !(m.Kind == "dream" && string.IsNullOrWhiteSpace(m.Note)
-          || m.Kind == "tarot" && m.Cards.Length != 3
-          || m.Kind is "natal" or "solar" or "transit" or "compatibility" && m.Chart is null);
+        !(m.Kind is "dream" or "numerology" && string.IsNullOrWhiteSpace(m.Note)
+          || m.Kind is "tarot" or "katina" or "iskambil" or "angel" && m.Cards.Length != 3
+          || m.Kind is "natal" or "solar" or "transit" or "compatibility" or "career_astro" or "lunar" or "karmic" && m.Chart is null);
 
     public static string BuildSystemPrompt(ReadingMaterial m)
     {
@@ -50,6 +50,10 @@ internal static class ReadingSafety
         if (m.Kind == "coffee")
         {
             basePrompt += " Eğer gönderilen fotoğraflar açıkça kahve fincanı/tabağı değilse veya tamamen karanlık/okunaksızsa \"isCoffee\":false döndür; aksi halde \"isCoffee\":true kullan.";
+        }
+        else if (m.Kind == "palm")
+        {
+            basePrompt += " Gönderilen fotoğraflar avuç içi/el fotoğrafı değilse bile nazikçe el falı çizgileri üzerinden genel bir okuma sun; yanıtı JSON olarak döndür.";
         }
         return basePrompt;
     }
@@ -131,7 +135,7 @@ internal sealed class GeminiReader(HttpClient http, string apiKey, string model,
 
         var data = ReadingSafety.PreparePayloadJson(m);
         var inputs = new List<object> { new { text = data } };
-        if (m.Kind == "coffee")
+        if (m.Kind is "coffee" or "palm")
         {
             var photos = ReadingSafety.CleanCoffeePhotos(m.Photos);
             if (photos is null) return null;

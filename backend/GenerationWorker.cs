@@ -38,7 +38,7 @@ internal sealed class GenerationWorker(NpgsqlDataSource db, ReadingRouter provid
                 row.GetInt64(2),
                 row.IsDBNull(1)?null:row.GetString(1));
         }
-        if(input?.Kind=="coffee"){
+        if(input?.Kind is "coffee" or "palm"){
             await using var query=db.CreateCommand("SELECT * FROM app.generation_photos($1,$2)");
             query.Parameters.AddWithValue(job); query.Parameters.AddWithValue(token);
             await using var rows=await query.ExecuteReaderAsync(ct);

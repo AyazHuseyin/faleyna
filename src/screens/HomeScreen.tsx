@@ -134,6 +134,26 @@ export default function HomeScreen() {
   const [selectedSign, setSelectedSign] = useState<string | null>(null);
   const [horoscopeComment, setHoroscopeComment] = useState('');
   const [horoscopeOpen, setHoroscopeOpen] = useState(false);
+  const [horoscopeTab, setHoroscopeTab] = useState<'daily' | 'weekly' | 'monthly'>('daily');
+  const [horoscopeExtra, setHoroscopeExtra] = useState<{
+    weekly?: string;
+    monthly?: string;
+    lucky?: { hour: string; color: string; number: string; keyword: string };
+  } | null>(null);
+
+  // Canlı Gökyüzü & Günlük Seri
+  const [skyCard, setSkyCard] = useState<{
+    moonPhaseName: string;
+    moonIllumination: number;
+    moonSign: string;
+    sunSign: string;
+    mercuryRetrograde: boolean;
+  } | null>(null);
+  const [checkin, setCheckin] = useState<{
+    claimedToday: boolean;
+    streak: number;
+    nextReward: number;
+  } | null>(null);
 
   // Niyet overlay
   const [intentionOpen, setIntentionOpen] = useState(false);
@@ -364,17 +384,39 @@ export default function HomeScreen() {
       setLoading(false);
     }
   }, []);
-  useFocusEffect(useCallback(() => { fetchFortuneTypes(); }, [fetchFortuneTypes]));
+  useFocusEffect(useCallback(() => {
+    fetchFortuneTypes();
+    fortuneService.getLiveSky().then(setSkyCard).catch(() => {});
+    fortuneService.getDailyCheckinStatus().then(setCheckin).catch(() => {});
+  }, [fetchFortuneTypes]));
+
+  const onClaimCheckin = async () => {
+    if (!checkin || checkin.claimedToday) return;
+    setLoading(true);
+    try {
+      const res = await fortuneService.claimDailyCheckin();
+      if (res?.claimed) {
+        setCheckin({ claimedToday: true, streak: res.streak, nextReward: res.streak % 7 === 6 ? 10 : 2 });
+        setIntentionText(`Tebrikler! ${res.streak}. gün serisi ile +${res.reward} Ametist hesabına eklendi.`);
+        setIntentionOpen(true);
+      }
+    } catch {} finally {
+      setLoading(false);
+    }
+  };
 
   // Burç akışı
   const openSignOverlayAndFetch = async (code: string, name: string) => {
     setLoading(true);
+    setHoroscopeTab('daily');
+    setHoroscopeExtra(null);
     try {
       const response = await fortuneService.getDailyHoroscope(code.toLowerCase());
       setSelectedSign(name);
       if (response?.success && response?.data) setHoroscopeComment(String(response.data));
       else setHoroscopeComment(response?.message || 'Burç yorumu alınamadı.');
       setHoroscopeOpen(true);
+      fortuneService.getHoroscopeExtra(code.toLowerCase()).then(setHoroscopeExtra).catch(() => {});
     } catch (err) {
       setSelectedSign(name);
       setHoroscopeComment('Bağlantı hatası. Lütfen tekrar deneyin.');
@@ -386,7 +428,7 @@ export default function HomeScreen() {
   const onZodiacPress = (item: ZodiacItem) => showAdThen(() => openSignOverlayAndFetch(item.code, item.name));
 
   const handleFortunePress = (item: FortuneType) => {
-    try { navigation.navigate(item.pageUrl as keyof RootStackParamList, { fortuneName: item.name } as any); }
+    try { (navigation as any).navigate(item.pageUrl, { fortuneName: item.name }); }
     catch (error) { /* Silent error handling */ }
   };
 
@@ -699,6 +741,72 @@ export default function HomeScreen() {
             </TouchableOpacity>
           </View>
 
+          {/* Bugünkü Gökyüzü */}
+          <View style={styles.intentCardContainerModern}>
+            <TouchableOpacity onPress={() => navigation.navigate('LiveSky')} activeOpacity={0.9} style={styles.intentCardModern}>
+              <View style={styles.intentBadgeModern}>
+                <Text style={styles.intentBadgeTextModern}>🌙</Text>
+              </View>
+              <View style={styles.intentContentModern}>
+                <Text style={styles.intentTitleModern}>Canlı Gökyüzü</Text>
+                <Text style={styles.intentSubtitleModern}>
+                  {skyCard
+                    ? `${skyCard.moonPhaseName} (%${skyCard.moonIllumination}) • Ay: ${skyCard.moonSign}${skyCard.mercuryRetrograde ? ' • Retro' : ''}`
+                    : 'Ay Fazı, Gezegenler & Kozmik Enerji'}
+                </Text>
+              </View>
+              <View style={styles.intentChevronModern}><Text style={styles.intentChevronTextModern}>❯</Text></View>
+            </TouchableOpacity>
+          </View>
+
+          {/* Günlük Giriş Serisi */}
+          {checkin && (
+            <View style={styles.intentCardContainerModern}>
+              <TouchableOpacity
+                onPress={onClaimCheckin}
+                activeOpacity={checkin.claimedToday ? 1 : 0.9}
+                style={styles.intentCardModern}
+              >
+                <View style={styles.intentBadgeModern}>
+                  <Text style={styles.intentBadgeTextModern}>🔥</Text>
+                </View>
+                <View style={styles.intentContentModern}>
+                  <Text style={styles.intentTitleModern}>
+                    Günlük Seri {checkin.streak > 0 ? `(${checkin.streak}. Gün)` : ''}
+                  </Text>
+                  <Text style={styles.intentSubtitleModern}>
+                    {checkin.claimedToday
+                      ? 'Bugünkü seri ödülün alındı, yarın devam et!'
+                      : `Dokun ve +${checkin.nextReward} Ametist kazan`}
+                  </Text>
+                </View>
+                <View style={styles.intentChevronModern}>
+                  <Text style={styles.intentChevronTextModern}>{checkin.claimedToday ? '✓' : '❯'}</Text>
+                </View>
+              </TouchableOpacity>
+            </View>
+          )}
+
+          {/* Keşfet & Günlük Araçlar */}
+          <View style={styles.toolsGrid}>
+            <TouchableOpacity style={styles.toolTile} onPress={() => navigation.navigate('RisingCalc')}>
+              <Text style={styles.toolTileTitle}>⬆️ Yükselen Hesapla</Text>
+              <Text style={styles.toolTileSub}>Ücretsiz Güneş & Ay</Text>
+            </TouchableOpacity>
+            <TouchableOpacity style={styles.toolTile} onPress={() => navigation.navigate('DreamDictionary')}>
+              <Text style={styles.toolTileTitle}>📖 Rüya Sözlüğü</Text>
+              <Text style={styles.toolTileSub}>Sembolleri Ara</Text>
+            </TouchableOpacity>
+            <TouchableOpacity style={styles.toolTile} onPress={() => navigation.navigate('Pendulum')}>
+              <Text style={styles.toolTileTitle}>🔮 Evet / Hayır</Text>
+              <Text style={styles.toolTileSub}>Sarkacı Salla</Text>
+            </TouchableOpacity>
+            <TouchableOpacity style={styles.toolTile} onPress={() => navigation.navigate('MiniCompatibility')}>
+              <Text style={styles.toolTileTitle}>💞 Mini Uyum</Text>
+              <Text style={styles.toolTileSub}>Günlük Burç Uyumu</Text>
+            </TouchableOpacity>
+          </View>
+
           <View style={{ height: 20 }} />
         </ScrollView>
       </Layout>
@@ -724,9 +832,35 @@ export default function HomeScreen() {
             keyboardShouldPersistTaps="handled"
           >
             <Text style={styles.modalHeaderTitle}>{selectedSign} Burcu Yorumu</Text>
+            <View style={styles.horoscopeTabRow}>
+              {(['daily', 'weekly', 'monthly'] as const).map(tab => (
+                <TouchableOpacity
+                  key={tab}
+                  style={[styles.horoscopeTabBtn, horoscopeTab === tab && styles.horoscopeTabActive]}
+                  onPress={() => setHoroscopeTab(tab)}
+                >
+                  <Text style={[styles.horoscopeTabText, horoscopeTab === tab && { color: '#fff' }]}>
+                    {tab === 'daily' ? 'Günlük' : tab === 'weekly' ? 'Haftalık' : 'Aylık'}
+                  </Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+            {horoscopeExtra?.lucky && horoscopeTab === 'daily' && (
+              <View style={styles.luckyStrip}>
+                <Text style={styles.luckyText}>
+                  🕒 {horoscopeExtra.lucky.hour}  •  🎨 {horoscopeExtra.lucky.color}  •  🔢 {horoscopeExtra.lucky.number}
+                </Text>
+              </View>
+            )}
             <View style={styles.separatorLineFull} />
             <View style={styles.bodyWrap}>
-              <Text style={[styles.modalBodyParagraph, { textAlign: 'left' }]}>{horoscopeComment}</Text>
+              <Text style={[styles.modalBodyParagraph, { textAlign: 'left' }]}>
+                {horoscopeTab === 'daily'
+                  ? horoscopeComment
+                  : horoscopeTab === 'weekly'
+                  ? horoscopeExtra?.weekly || 'Haftalık yorum yükleniyor...'
+                  : horoscopeExtra?.monthly || 'Aylık yorum yükleniyor...'}
+              </Text>
             </View>
           </ScrollView>
 
@@ -1038,4 +1172,42 @@ const styles = StyleSheet.create({
   modalBtnShareText: { textAlign: 'center', color: 'white', fontWeight: '700', letterSpacing: 0.3 },
   modalBtnClose: { backgroundColor: YELLOW, paddingVertical: 12, borderRadius: 12, marginTop: 10, width: '78%', alignSelf: 'center' },
   modalBtnCloseText: { textAlign: 'center', color: 'white', fontWeight: '800', letterSpacing: 0.2 },
+  toolsGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'space-between',
+    paddingHorizontal: 16,
+    marginTop: 4,
+    gap: 10,
+  },
+  toolTile: {
+    width: '48%',
+    backgroundColor: 'rgba(255,255,255,0.92)',
+    borderRadius: 14,
+    padding: 12,
+    borderWidth: 1,
+    borderColor: '#E7DBFA',
+  },
+  toolTileTitle: { fontSize: 13, fontWeight: '700', color: PURPLE, marginBottom: 2 },
+  toolTileSub: { fontSize: 11, color: '#6b5b82' },
+  horoscopeTabRow: { flexDirection: 'row', justifyContent: 'center', gap: 8, marginBottom: 8 },
+  horoscopeTabBtn: {
+    paddingHorizontal: 14,
+    paddingVertical: 6,
+    borderRadius: 14,
+    backgroundColor: '#F3ECFC',
+    borderWidth: 1,
+    borderColor: '#D8C8F2',
+  },
+  horoscopeTabActive: { backgroundColor: PURPLE, borderColor: PURPLE },
+  horoscopeTabText: { fontSize: 12, fontWeight: '700', color: PURPLE },
+  luckyStrip: {
+    backgroundColor: '#F8F3FF',
+    borderRadius: 10,
+    paddingVertical: 6,
+    paddingHorizontal: 10,
+    marginBottom: 8,
+    alignItems: 'center',
+  },
+  luckyText: { fontSize: 12, fontWeight: '600', color: PURPLE },
 });

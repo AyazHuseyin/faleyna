@@ -12,6 +12,14 @@ const avatarMap: Record<string, any> = {
   'default-avatar.png': require('../assets/images/logo.webp'),
   'bakiye': require('../assets/images/bakiye.png'),
   'ask_uyumu.png': require('../assets/images/ask_uyumu.webp'),
+  'palm.png': require('../assets/images/ruya_rehberi.webp'),
+  'katina.png': require('../assets/images/ask_uyumu.webp'),
+  'iskambil.png': require('../assets/images/tarot-card.webp'),
+  'angel.png': require('../assets/images/logo.webp'),
+  'numerology.png': require('../assets/images/starmap.webp'),
+  'career_astro.png': require('../assets/images/transit.webp'),
+  'lunar.png': require('../assets/images/burc-yorum.webp'),
+  'karmic.png': require('../assets/images/starmap.webp'),
 
   // TAROT (src/assets/image/tarot) — isimler birebir
   '11-tilsim_usagi.png': require('../assets/images/tarot/11-tilsim_usagi.webp'),

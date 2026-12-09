@@ -14,7 +14,7 @@ import { useRoute, useNavigation, RouteProp } from '@react-navigation/native';
 import Layout from '../components/Layout';
 import SweetAlert from '../components/SweetAlert';
 import Loader from '../components/Loader';
-import { uploadCoffeeFortune } from '../services/fortuneService';
+import { uploadCoffeeFortune, uploadPalmFortune } from '../services/fortuneService';
 import { RootStackParamList } from '../types/navigation';
 
 type CoffeeUploadRouteProp = RouteProp<RootStackParamList, 'CoffeeUpload'> & {
@@ -85,6 +85,7 @@ type Asset = {
 export default function CoffeeUploadScreen() {
   const route = useRoute<CoffeeUploadRouteProp>();
   const navigation = useNavigation<any>();
+  const isPalm = (route.name as string) === 'PalmUpload';
 
   const params = route.params;
   const advisorId = params?.advisorId ?? '';
@@ -157,7 +158,9 @@ export default function CoffeeUploadScreen() {
           type: guessMime(img.type, img.uri),
         }));
 
-      const rawRes = await uploadCoffeeFortune(advisorId, filteredImages, advisorPrice);
+      const rawRes = isPalm
+        ? await uploadPalmFortune(advisorId, filteredImages, advisorPrice)
+        : await uploadCoffeeFortune(advisorId, filteredImages, advisorPrice);
       const { success, message } = normalizeResponse(rawRes);
 
       // ✅ Başarılıysa formu hemen sıfırla
@@ -183,7 +186,7 @@ export default function CoffeeUploadScreen() {
     <View style={{ flex: 1 }}>
       <Layout showHeader showFooter>
         <ScrollView contentContainerStyle={styles.container}>
-          <Text style={styles.title}>Kahve Fotoğraflarını Yükle</Text>
+          <Text style={styles.title}>{isPalm ? 'Avuç İçi Fotoğraflarını Yükle' : 'Kahve Fotoğraflarını Yükle'}</Text>
           <Text style={styles.subTitle}>
             {advisorName} için {isFreeToday ? 'Ücretsiz' : `${advisorPrice} ametist taşı`} harcanacak
           </Text>

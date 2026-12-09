@@ -143,6 +143,91 @@ internal sealed class DailyAiRequestWorker(
                 Chart: null);
         }
 
+        if (kind == "live_sky")
+        {
+            return new ReadingMaterial(
+                Kind: "live_sky",
+                Version: 1,
+                Instruction:
+                    "Sen modern bir Türkçe astrologsun. Verilen bugünkü gökyüzü konumlarına bakarak günün kozmik enerjisini üret. " +
+                    "JSON 'title' alanı 'Bugünkü Gökyüzü' olsun. JSON 'message' alanı TAM OLARAK şu satır yapısında düz metin olsun (başka başlık/markdown ekleme):\n" +
+                    "PUAN: <Aşk(4-10)>|<Kariyer(4-10)>|<Sezgi(4-10)>|<İletişim(4-10)>\n" +
+                    "OZET: <Bugünkü Ay fazı ve gezegenler için 2 sıcak, akıcı Türkçe cümle>\n" +
+                    "SUN: <Güneş'in bulunduğu burçtaki bugünkü 1 cümlelik etkisi>\n" +
+                    "MOON: <Ay'ın bulunduğu burçtaki bugünkü 1 cümlelik etkisi>\n" +
+                    "MERCURY: <Merkür'ün bugünkü 1 cümlelik iletişim etkisi>\n" +
+                    "VENUS: <Venüs'ün bugünkü 1 cümlelik aşk/değer etkisi>\n" +
+                    "MARS: <Mars'ın bugünkü 1 cümlelik hareket/enerji etkisi>\n" +
+                    "JUPITER: <Jüpiter'in bugünkü 1 cümlelik şans/büyüme etkisi>\n" +
+                    "SATURN: <Satürn'ün bugünkü 1 cümlelik sorumluluk/sabır etkisi>\n" +
+                    "Yanıtı yalnızca {\"title\":\"Bugünkü Gökyüzü\",\"message\":\"...\"} JSON formatında döndür.",
+                Note: param,
+                Cards: [],
+                Chart: null);
+        }
+
+        if (kind == "horoscope_weekly")
+        {
+            return new ReadingMaterial(
+                Kind: "horoscope_weekly",
+                Version: 1,
+                Instruction:
+                    $"Sen sıcak ve içgörülü bir Türkçe astrologsun. {param} burcu için bu haftanın genel burç yorumunu yaz. " +
+                    "Haftanın genel enerjisi, iş/para, aşk/ilişkiler ve hafta sonu tavsiyesi olmak üzere 3 akıcı Türkçe paragraf (750-1150 karakter) yaz; markdown/emoji kullanma. " +
+                    "Yanıtı yalnızca {\"title\":\"Haftalık Burç Yorumu\",\"message\":\"...\"} JSON formatında döndür.",
+                Note: $"haftalik-{param}-{locale}",
+                Cards: [],
+                Chart: null);
+        }
+
+        if (kind == "horoscope_monthly")
+        {
+            return new ReadingMaterial(
+                Kind: "horoscope_monthly",
+                Version: 1,
+                Instruction:
+                    $"Sen sıcak ve içgörülü bir Türkçe astrologsun. {param} burcu için bu ayın kapsamlı burç yorumunu yaz. " +
+                    "Ayın ana teması, kariyer/finans, aşk/ilişkiler ve sağlık/ruhsal denge olmak üzere 3-4 akıcı Türkçe paragraf (850-1250 karakter) yaz; markdown/emoji kullanma. " +
+                    "Yanıtı yalnızca {\"title\":\"Aylık Burç Yorumu\",\"message\":\"...\"} JSON formatında döndür.",
+                Note: $"aylik-{param}-{locale}",
+                Cards: [],
+                Chart: null);
+        }
+
+        if (kind == "horoscope_lucky")
+        {
+            return new ReadingMaterial(
+                Kind: "horoscope_lucky",
+                Version: 1,
+                Instruction:
+                    $"Sen Türkçe bir astrologsun. {param} burcu için bugünün şanslı detaylarını üret. " +
+                    "JSON 'message' alanı TAM OLARAK şu 4 satırda olsun:\n" +
+                    "SAAT: <ör. 14:00 - 16:00>\n" +
+                    "RENK: <ör. Zümrüt Yeşili>\n" +
+                    "SAYI: <1-99 arası tek sayı>\n" +
+                    "KELIME: <tek kelimelik günün anahtarı>\n" +
+                    "Yanıtı yalnızca {\"title\":\"Günün Şanslı Detayları\",\"message\":\"...\"} JSON formatında döndür.",
+                Note: $"sansli-{param}-{locale}",
+                Cards: [],
+                Chart: null);
+        }
+
+        if (kind == "mini_compat")
+        {
+            return new ReadingMaterial(
+                Kind: "mini_compat",
+                Version: 1,
+                Instruction:
+                    $"Sen sıcak ve içgörülü bir Türkçe ilişki astrologusun. {param} burç çiftinin bugünkü günlük uyumunu yorumla. " +
+                    "JSON 'message' alanı TAM OLARAK şu 2 satırda olsun:\n" +
+                    "PUAN: <62-97 arası tam sayı>\n" +
+                    "YORUM: <İki burç arasındaki bugünkü çekim, iletişim ve mini tavsiye için 2-3 akıcı Türkçe cümle>\n" +
+                    "Yanıtı yalnızca {\"title\":\"Günlük Burç Uyumu\",\"message\":\"...\"} JSON formatında döndür.",
+                Note: $"uyum-{param}-{locale}",
+                Cards: [],
+                Chart: null);
+        }
+
         return null;
     }
 

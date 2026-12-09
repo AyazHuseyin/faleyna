@@ -93,7 +93,8 @@ internal static class ProductApi
     {
         var token=AuthSession.TokenHash(context);
         if (token is null) return Results.Unauthorized();
-        if (input.Kind is not ("coffee" or "tarot" or "dream" or "natal" or "solar" or "transit" or "compatibility")
+        if (input.Kind is not ("coffee" or "tarot" or "dream" or "natal" or "solar" or "transit" or "compatibility"
+                or "palm" or "katina" or "iskambil" or "angel" or "numerology" or "career_astro" or "lunar" or "karmic")
             || string.IsNullOrWhiteSpace(input.Advisor) || input.Advisor.Length>100)
             return Results.UnprocessableEntity(new {code="kind_unavailable"});
         await using var cmd=db.CreateCommand($"SELECT q.id,q.amount,q.expires_at FROM ({AuthSession.Query}) s CROSS JOIN LATERAL app.make_quote(s.account_id,$2,$3) q");

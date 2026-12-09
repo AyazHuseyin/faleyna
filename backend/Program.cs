@@ -104,6 +104,7 @@ app.MapPost("/api/v1/astrology/chart", AstroChart.Endpoint).RequireRateLimiting(
 app.MapPost("/api/v1/astrology/solar-return", AstroChart.SolarReturnEndpoint).RequireRateLimiting("chart");
 app.MapPost("/api/v1/astrology/transit", AstroChart.TransitEndpoint).RequireRateLimiting("chart");
 app.MapPost("/api/v1/astrology/compatibility", AstroChart.CompatibilityEndpoint).RequireRateLimiting("chart");
+app.MapPost("/api/v1/astrology/rising-calc", AstroChart.RisingCalcEndpoint).RequireRateLimiting("chart");
 app.MapGet("/openapi/v1.json", () => Results.Stream(
     typeof(ProductApi).Assembly.GetManifestResourceStream("Faleyna.Contract.V1")!, "application/json"));
 

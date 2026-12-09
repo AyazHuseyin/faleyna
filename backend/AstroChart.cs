@@ -166,4 +166,119 @@ internal static class AstroChart
         try {return Results.Ok(CalculateCompatibility(input));}
         catch(ArgumentException e){return Results.BadRequest(new {code=e.Message});}
     }
+
+    private static readonly string[] ZodiacTr =
+    [
+        "Koç", "Boğa", "İkizler", "Yengeç", "Aslan", "Başak",
+        "Terazi", "Akrep", "Yay", "Oğlak", "Kova", "Balık"
+    ];
+
+    public static string SignNameTr(double longitude) => ZodiacTr[((int)(Wrap(longitude) / 30)) % 12];
+    public static int SignDegree(double longitude) => (int)(Wrap(longitude) % 30);
+
+    public sealed record SkyPlanet(string Body, string BodyTr, double Longitude, string Sign, int Degree, bool Retrograde);
+    public sealed record LiveSkyFacts(
+        string MoonPhaseName,
+        int MoonIllumination,
+        double MoonPhaseAngle,
+        int DaysToFullMoon,
+        int DaysToNewMoon,
+        string MoonSign,
+        string SunSign,
+        bool MercuryRetrograde,
+        SkyPlanet[] Planets);
+
+    private static bool IsRetrograde(Body body, AstroTime time)
+    {
+        if (body is Body.Sun or Body.Moon) return false;
+        var l1 = Wrap(Astronomy.EquatorialToEcliptic(Astronomy.GeoVector(body, time, Aberration.Corrected)).elon);
+        var l2 = Wrap(Astronomy.EquatorialToEcliptic(Astronomy.GeoVector(body, time.AddDays(1), Aberration.Corrected)).elon);
+        var diff = ((l2 - l1 + 540) % 360) - 180;
+        return diff < 0;
+    }
+
+    public static LiveSkyFacts CalculateLiveSky(DateTime utcNow)
+    {
+        var t = new AstroTime(utcNow);
+        var chart = CalculateAt(t, 41.0082, 28.9784, false, false);
+        var phaseAngle = Astronomy.MoonPhase(t);
+        var illumination = (int)Math.Round((1.0 - Math.Cos(phaseAngle * Math.PI / 180.0)) / 2.0 * 100.0);
+
+        string phaseName = phaseAngle switch
+        {
+            < 22.5 or >= 337.5 => "Yeniay",
+            < 67.5 => "Hilal (Büyüyen)",
+            < 112.5 => "İlk Dördün",
+            < 157.5 => "Büyüyen Ay",
+            < 202.5 => "Dolunay",
+            < 247.5 => "Küçülen Ay",
+            < 292.5 => "Son Dördün",
+            _ => "Hilal (Küçülen)"
+        };
+
+        var daysToFull = (int)Math.Ceiling(((180.0 - phaseAngle + 360.0) % 360.0) / 12.19);
+        var daysToNew = (int)Math.Ceiling(((360.0 - phaseAngle) % 360.0) / 12.19);
+        if (daysToFull == 0) daysToFull = 29;
+        if (daysToNew == 0) daysToNew = 29;
+
+        var bodyNamesTr = new Dictionary<string, string>
+        {
+            ["Sun"] = "Güneş", ["Moon"] = "Ay", ["Mercury"] = "Merkür",
+            ["Venus"] = "Venüs", ["Mars"] = "Mars", ["Jupiter"] = "Jüpiter", ["Saturn"] = "Satürn"
+        };
+
+        var skyPlanets = chart.Planets
+            .Where(p => bodyNamesTr.ContainsKey(p.Body))
+            .Select(p =>
+            {
+                var bodyEnum = Enum.Parse<Body>(p.Body);
+                return new SkyPlanet(
+                    p.Body,
+                    bodyNamesTr[p.Body],
+                    Math.Round(p.Longitude, 2),
+                    SignNameTr(p.Longitude),
+                    SignDegree(p.Longitude),
+                    IsRetrograde(bodyEnum, t));
+            })
+            .ToArray();
+
+        var moon = skyPlanets.First(p => p.Body == "Moon");
+        var sun = skyPlanets.First(p => p.Body == "Sun");
+        var mercuryRetro = skyPlanets.FirstOrDefault(p => p.Body == "Mercury")?.Retrograde ?? false;
+
+        return new LiveSkyFacts(
+            phaseName,
+            illumination,
+            Math.Round(phaseAngle, 1),
+            daysToFull,
+            daysToNew,
+            moon.Sign,
+            sun.Sign,
+            mercuryRetro,
+            skyPlanets);
+    }
+
+    public static IResult RisingCalcEndpoint(ChartInput input)
+    {
+        try
+        {
+            var facts = Calculate(input);
+            var sun = facts.Planets.First(p => p.Body == "Sun");
+            var moon = facts.Planets.First(p => p.Body == "Moon");
+            return Results.Ok(new
+            {
+                approximate = facts.Approximate,
+                sunSign = SignNameTr(sun.Longitude),
+                sunDegree = SignDegree(sun.Longitude),
+                moonSign = SignNameTr(moon.Longitude),
+                moonDegree = SignDegree(moon.Longitude),
+                risingSign = facts.Ascendant is double asc ? SignNameTr(asc) : null,
+                risingDegree = facts.Ascendant is double asc2 ? SignDegree(asc2) : (int?)null
+            });
+        }
+        catch (ArgumentException e)
+        {
+            return Results.BadRequest(new { code = e.Message });
+        }
+    }
 }

@@ -131,16 +131,18 @@ internal sealed class ReadingRouter
 
     private (string BaseModel, int MaxOutputTokens, bool IsDeepAstro) SelectBaseRoute(ReadingMaterial m)
     {
-        if (m.Kind is "natal" or "compatibility")
+        if (m.Kind is "natal" or "compatibility" or "karmic")
             return (_config.AstroDeepModel, 2400, true);
-        if (m.Kind == "coffee")
+        if (m.Kind is "coffee" or "palm")
             return m.QuoteAmount == 0 ? (_config.CoffeeFreeModel, 1200, false) : (_config.CoffeePaidModel, 1800, false);
         if (m.Kind == "dream")
             return (_config.DreamModel, 1200, false);
-        if (m.Kind == "tarot")
+        if (m.Kind is "tarot" or "katina" or "iskambil" or "angel")
             return (_config.TarotModel, 1800, false);
-        if (m.Kind is "solar" or "transit")
+        if (m.Kind is "solar" or "transit" or "lunar")
             return (_config.AstroStandardModel, 1800, false);
+        if (m.Kind is "career_astro" or "numerology")
+            return (_config.AstroStandardModel, 2000, false);
         return (_config.CoffeePaidModel, 1800, false);
     }
 

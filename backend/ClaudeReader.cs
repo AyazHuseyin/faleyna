@@ -9,7 +9,7 @@ internal static class ClaudeMessageCodec
     {
         var data = ReadingSafety.PreparePayloadJson(m);
         var content = new List<object>();
-        if (m.Kind == "coffee")
+        if (m.Kind is "coffee" or "palm")
         {
             var photos = ReadingSafety.CleanCoffeePhotos(m.Photos);
             if (photos is null) return null;

@@ -52,4 +52,42 @@ export type RootStackParamList = {
     advisorId: string | number;
     advisorPrice: number;
   };
+  PalmUpload: {
+    advisorId: string | number;
+    advisorName: string;
+    advisorPrice: number;
+  };
+  KatinaSelection: {
+    advisorId: string | number;
+    advisorPrice: number;
+  };
+  IskambilSelection: {
+    advisorId: string | number;
+    advisorPrice: number;
+  };
+  AngelSelection: {
+    advisorId: string | number;
+    advisorPrice: number;
+  };
+  Numerology: {
+    advisorId: string | number;
+    advisorPrice: number;
+  };
+  CareerAstro: {
+    advisorId: string | number;
+    advisorPrice: number;
+  };
+  LunarAstro: {
+    advisorId: string | number;
+    advisorPrice: number;
+  };
+  KarmicAstro: {
+    advisorId: string | number;
+    advisorPrice: number;
+  };
+  LiveSky: undefined;
+  RisingCalc: undefined;
+  DreamDictionary: undefined;
+  Pendulum: undefined;
+  MiniCompatibility: undefined;
 };

@@ -58,6 +58,12 @@ import CommentatorScreen from './src/screens/CommentatorScreen';
 import DreamScreen from './src/screens/DreamScreen';
 import BalanceScreen from './src/screens/BalanceScreen';
 import CompatibilityScreen from './src/screens/CompatibilityScreen';
+import NumerologyScreen from './src/screens/NumerologyScreen';
+import LiveSkyScreen from './src/screens/LiveSkyScreen';
+import RisingCalcScreen from './src/screens/RisingCalcScreen';
+import DreamDictionaryScreen from './src/screens/DreamDictionaryScreen';
+import PendulumScreen from './src/screens/PendulumScreen';
+import MiniCompatibilityScreen from './src/screens/MiniCompatibilityScreen';
 
 import { startSignalR, stopSignalR } from './src/realTime/startSignalR';
 import eventBus from './src/utils/eventBus';
@@ -300,6 +306,19 @@ function App() {
                 <Stack.Screen name="Commentator" component={CommentatorScreen} />
                 <Stack.Screen name="Dream" component={DreamScreen} />
                 <Stack.Screen name="Compatibility" component={CompatibilityScreen} />
+                <Stack.Screen name="PalmUpload" component={CoffeeUploadScreen} />
+                <Stack.Screen name="KatinaSelection" component={TarotCardSelection} />
+                <Stack.Screen name="IskambilSelection" component={TarotCardSelection} />
+                <Stack.Screen name="AngelSelection" component={TarotCardSelection} />
+                <Stack.Screen name="Numerology" component={NumerologyScreen} />
+                <Stack.Screen name="CareerAstro" component={StarMap} />
+                <Stack.Screen name="LunarAstro" component={StarMap} />
+                <Stack.Screen name="KarmicAstro" component={StarMap} />
+                <Stack.Screen name="LiveSky" component={LiveSkyScreen} />
+                <Stack.Screen name="RisingCalc" component={RisingCalcScreen} />
+                <Stack.Screen name="DreamDictionary" component={DreamDictionaryScreen} />
+                <Stack.Screen name="Pendulum" component={PendulumScreen} />
+                <Stack.Screen name="MiniCompatibility" component={MiniCompatibilityScreen} />
               </Stack.Navigator>
             </NavigationContainer>
           </View>
