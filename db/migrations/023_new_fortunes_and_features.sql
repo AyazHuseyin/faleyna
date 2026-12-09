@@ -48,6 +48,22 @@ INSERT INTO app.prompt(kind, version, template) VALUES
     ('karmic', 1, 'Verilen doğum haritasındaki Ay Düğümleri, Satürn dersleri, Plüton/Chiron temaları ve derin açıları sentezle. Kişinin yaşam amacı, tekrar eden ruhsal kalıpları, aşması gereken sınavları ve şifa/olgunlaşma yolunu bilge ve derinlikli 4-5 Türkçe paragrafta yorumla.')
 ON CONFLICT (kind, version) DO UPDATE SET template = EXCLUDED.template;
 
+INSERT INTO app.deck(code) VALUES ('katina'), ('iskambil'), ('angel') ON CONFLICT DO NOTHING;
+
+INSERT INTO app.asset(key) VALUES
+    ('katina/gamze'),('katina/saadet'),('katina/alyans'),('katina/kalp'),('katina/ay'),('katina/gunes'),
+    ('katina/yildiz'),('katina/mektup'),('katina/anahtar'),('katina/yol'),('katina/kapi'),('katina/ayna'),
+    ('katina/golge'),('katina/firtina'),('katina/kugu'),('katina/cicek'),('katina/kopru'),('katina/muhur'),
+    ('katina/bedel'),('katina/hazine'),('katina/zaman'),('katina/kader'),('katina/ruya'),('katina/vesile'),
+    ('iskambil/kupa_asi'),('iskambil/kupa_kizi'),('iskambil/kupa_papazi'),('iskambil/kupa_valesi'),('iskambil/kupa_onlusu'),('iskambil/kupa_dokuzlusu'),
+    ('iskambil/karo_asi'),('iskambil/karo_kizi'),('iskambil/karo_papazi'),('iskambil/karo_valesi'),('iskambil/karo_onlusu'),('iskambil/karo_yedilisi'),
+    ('iskambil/maca_asi'),('iskambil/maca_kizi'),('iskambil/maca_papazi'),('iskambil/maca_valesi'),('iskambil/maca_dokuzlusu'),('iskambil/maca_sekizlisi'),
+    ('iskambil/sinek_asi'),('iskambil/sinek_kizi'),('iskambil/sinek_papazi'),('iskambil/sinek_valesi'),('iskambil/sinek_onlusu'),('iskambil/sinek_altilisi'),
+    ('angel/umut'),('angel/sifa'),('angel/cesaret'),('angel/bolluk'),('angel/ask'),('angel/sabir'),
+    ('angel/koruma'),('angel/mucize'),('angel/affetme'),('angel/yenilenme'),('angel/icgoru'),('angel/huzur'),
+    ('angel/denge'),('angel/ozgurluk'),('angel/bereket'),('angel/sadakat'),('angel/ilham'),('angel/isik')
+ON CONFLICT (key) DO NOTHING;
+
 INSERT INTO app.card(deck, code, asset_key) VALUES
     ('katina', 'katina-01-gamze', 'katina/gamze'),
     ('katina', 'katina-02-saadet', 'katina/saadet'),
