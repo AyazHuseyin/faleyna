@@ -90,4 +90,5 @@ export type RootStackParamList = {
   DreamDictionary: undefined;
   Pendulum: undefined;
   MiniCompatibility: undefined;
+  Confession: undefined;
 };

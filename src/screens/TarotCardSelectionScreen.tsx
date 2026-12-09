@@ -79,8 +79,10 @@ export default function TarotCardSelectionScreen() {
           }
         } else {
           const cards = await fortuneService.getDeckCards(deckKind);
+          const frontImg =
+            deckKind === 'katina' ? 'katina.png' : deckKind === 'iskambil' ? 'iskambil.png' : 'angel.png';
           setTarotCards(
-            cards.map(c => ({ id: c.code, imageUrl: c.imageUrl })).sort(() => Math.random() - 0.5)
+            cards.map(c => ({ id: c.code, imageUrl: frontImg })).sort(() => Math.random() - 0.5)
           );
         }
       } catch (e) {
@@ -162,11 +164,29 @@ export default function TarotCardSelectionScreen() {
 
   if (loading) return <Loader visible />;
 
+  const deckTitle =
+    deckKind === 'katina'
+      ? '3 Katina Kartı Seç'
+      : deckKind === 'iskambil'
+      ? '3 İskambil Kartı Seç'
+      : deckKind === 'angel'
+      ? '3 Melek Kartı Seç'
+      : '3 Tarot Kartı Seç';
+
+  const deckBackImage =
+    deckKind === 'katina'
+      ? require('../assets/images/katina-back.jpg')
+      : deckKind === 'iskambil'
+      ? require('../assets/images/iskambil-back.jpg')
+      : deckKind === 'angel'
+      ? require('../assets/images/angel-back.jpg')
+      : BACK_IMAGE;
+
   return (
     <View style={styles.wrapper}>
       <Layout showHeader showFooter>
         <View style={styles.container}>
-          <Text style={styles.title}>3 Tarot Kartı Seç</Text>
+          <Text style={styles.title}>{deckTitle}</Text>
 
           <FlatList
             data={tarotCards}
@@ -177,7 +197,7 @@ export default function TarotCardSelectionScreen() {
             extraData={selectedCards}
             renderItem={({ item }) => {
               const isSelected = selectedCards.includes(item.id);
-              const source = isSelected ? resolveAvatar(item.imageUrl) : BACK_IMAGE;
+              const source = isSelected ? resolveAvatar(item.imageUrl) : deckBackImage;
               const order = isSelected ? selectedCards.indexOf(item.id) + 1 : undefined;
 
               return (
@@ -189,7 +209,7 @@ export default function TarotCardSelectionScreen() {
                   <Image
                     key={isSelected ? `front-${item.id}` : `back-${item.id}`}
                     source={source as any}
-                    defaultSource={BACK_IMAGE}
+                    defaultSource={deckBackImage}
                     style={styles.image}
                   />
                   {order && (

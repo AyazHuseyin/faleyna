@@ -30,12 +30,12 @@ export const KIND_ORDER: KindCode[] = [
   'dream',
   'numerology',
   'natal',
+  'compatibility',
   'career_astro',
   'lunar',
   'karmic',
   'solar',
   'transit',
-  'compatibility',
 ];
 
 export const KIND_META: Record<

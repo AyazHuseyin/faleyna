@@ -14,13 +14,17 @@ import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import Layout from '../components/Layout';
 import Loader from '../components/Loader';
 import fortuneService from '../services/fortuneService';
+import { getProfile } from '../services/userService';
+import { zodiacNameFromSlug, zodiacSlugFromDate } from '../utils/zodiacFromDate';
 import { RootStackParamList } from '../types/navigation';
 
+const PURPLE = '#5f3d9f';
+const YELLOW = '#e7a96a';
 const ZODIAC_GLYPHS = ['♈', '♉', '♊', '♋', '♌', '♍', '♎', '♏', '♐', '♑', '♒', '♓'];
 const PLANET_COLORS: Record<string, string> = {
   Sun: '#ffd166',
-  Moon: '#f5f3ff',
-  Mercury: '#a5b4fc',
+  Moon: '#f8fafc',
+  Mercury: '#93c5fd',
   Venus: '#f9a8d4',
   Mars: '#fb7185',
   Jupiter: '#fdba74',
@@ -66,19 +70,24 @@ export default function LiveSkyScreen() {
   const shotRef = useRef<any>(null);
   const [sky, setSky] = useState<SkyData | null>(null);
   const [selectedPlanet, setSelectedPlanet] = useState<SkyPlanet | null>(null);
+  const [userSignTr, setUserSignTr] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     let active = true;
-    fortuneService
-      .getLiveSky()
-      .then((data: SkyData) => {
-        if (!active) return;
+    Promise.all([
+      fortuneService.getLiveSky().catch(() => null),
+      getProfile().catch(() => null),
+    ]).then(([data, profile]) => {
+      if (!active) return;
+      if (data) {
         setSky(data);
         if (data?.planets?.length) setSelectedPlanet(data.planets[1] || data.planets[0]);
-      })
-      .catch(() => {})
-      .finally(() => active && setLoading(false));
+      }
+      const slug = zodiacSlugFromDate(profile?.birthDate);
+      if (slug) setUserSignTr(zodiacNameFromSlug(slug));
+      setLoading(false);
+    });
     return () => {
       active = false;
     };
@@ -109,39 +118,47 @@ export default function LiveSkyScreen() {
     </View>
   );
 
-  const cx = 140;
-  const cy = 140;
-  const outerR = 124;
-  const innerR = 92;
-  const orbitR = 72;
+  const cx = 148;
+  const cy = 148;
+  const outerR = 132;
+  const innerR = 98;
+  const orbitR = 76;
 
   return (
     <View style={{ flex: 1 }}>
       <Layout showHeader showFooter>
         <ScrollView contentContainerStyle={styles.container}>
           <ViewShot ref={shotRef} options={{ format: 'png', quality: 0.9 }}>
-            <View style={styles.headerRow}>
-              <Text style={styles.screenTitle}>Canlı Gökyüzü</Text>
-              <TouchableOpacity style={styles.shareBtn} onPress={handleShare}>
-                <Text style={styles.shareBtnText}>Paylaş</Text>
-              </TouchableOpacity>
+            {/* Kabartmalı eski sayfa başlığı */}
+            <View style={styles.titleBox}>
+              <View style={styles.headerRow}>
+                <Text style={styles.screenTitle}>Canlı Gökyüzü</Text>
+                <TouchableOpacity style={styles.shareBtn} onPress={handleShare}>
+                  <Text style={styles.shareBtnText}>Paylaş</Text>
+                </TouchableOpacity>
+              </View>
             </View>
 
             {sky && (
               <>
                 <View style={styles.wheelCard}>
-                  <Svg width={280} height={280} viewBox="0 0 280 280">
+                  <Svg width={296} height={296} viewBox="0 0 296 296">
                     <Defs>
+                      <RadialGradient id="skyBg" cx="50%" cy="50%" r="50%">
+                        <Stop offset="0%" stopColor="#4c2882" stopOpacity="1" />
+                        <Stop offset="65%" stopColor="#2c1254" stopOpacity="1" />
+                        <Stop offset="100%" stopColor="#190833" stopOpacity="1" />
+                      </RadialGradient>
                       <RadialGradient id="moonGlow" cx="50%" cy="50%" r="50%">
-                        <Stop offset="0%" stopColor="#ebd38a" stopOpacity="0.45" />
+                        <Stop offset="0%" stopColor="#fde68a" stopOpacity="0.6" />
                         <Stop offset="100%" stopColor="#310b4c" stopOpacity="0" />
                       </RadialGradient>
                     </Defs>
 
-                    <Circle cx={cx} cy={cy} r={48} fill="url(#moonGlow)" />
-                    <Circle cx={cx} cy={cy} r={outerR} stroke="rgba(235,211,138,0.55)" strokeWidth={1.5} fill="rgba(22,8,42,0.75)" />
-                    <Circle cx={cx} cy={cy} r={innerR} stroke="rgba(235,211,138,0.4)" strokeWidth={1} fill="none" />
-                    <Circle cx={cx} cy={cy} r={orbitR} stroke="rgba(235,211,138,0.22)" strokeWidth={1} strokeDasharray="3,4" fill="none" />
+                    <Circle cx={cx} cy={cy} r={outerR} fill="url(#skyBg)" stroke="#ebd38a" strokeWidth={2.5} />
+                    <Circle cx={cx} cy={cy} r={54} fill="url(#moonGlow)" />
+                    <Circle cx={cx} cy={cy} r={innerR} stroke="#ebd38a" strokeWidth={1.5} fill="none" />
+                    <Circle cx={cx} cy={cy} r={orbitR} stroke="rgba(255,255,255,0.38)" strokeWidth={1.2} strokeDasharray="4,4" fill="none" />
 
                     {ZODIAC_GLYPHS.map((glyph, i) => {
                       const a1 = ((i * 30 - 90) * Math.PI) / 180;
@@ -154,24 +171,22 @@ export default function LiveSkyScreen() {
                       const gy = cy + ((innerR + outerR) / 2) * Math.sin(aMid) + 5;
                       return (
                         <React.Fragment key={i}>
-                          <Line x1={x1} y1={y1} x2={x2} y2={y2} stroke="rgba(235,211,138,0.28)" strokeWidth={1} />
-                          <SvgText x={gx} y={gy} fill="#ebd38a" fontSize={13} textAnchor="middle">
+                          <Line x1={x1} y1={y1} x2={x2} y2={y2} stroke="rgba(235,211,138,0.55)" strokeWidth={1.2} />
+                          <SvgText x={gx} y={gy} fill="#fff3c4" fontSize={15} fontWeight="bold" textAnchor="middle">
                             {glyph}
                           </SvgText>
                         </React.Fragment>
                       );
                     })}
 
-                    {/* Center Moon Sphere */}
-                    <Circle cx={cx} cy={cy} r={28} fill="#e8e2d5" stroke="#ebd38a" strokeWidth={1.5} />
+                    <Circle cx={cx} cy={cy} r={30} fill="#f5efe2" stroke="#ebd38a" strokeWidth={2} />
                     {sky.moonIllumination < 95 && (
                       <Path
-                        d={`M ${cx} ${cy - 28} A 28 28 0 1 0 ${cx} ${cy + 28} A ${Math.max(2, Math.abs(28 * (1 - sky.moonIllumination / 50)))} 28 0 1 ${sky.moonIllumination > 50 ? 1 : 0} ${cx} ${cy - 28}`}
-                        fill="rgba(25, 11, 45, 0.85)"
+                        d={`M ${cx} ${cy - 30} A 30 30 0 1 0 ${cx} ${cy + 30} A ${Math.max(2, Math.abs(30 * (1 - sky.moonIllumination / 50)))} 30 0 1 ${sky.moonIllumination > 50 ? 1 : 0} ${cx} ${cy - 30}`}
+                        fill="rgba(25, 10, 48, 0.85)"
                       />
                     )}
 
-                    {/* Planets along orbital ring */}
                     {sky.planets.map(p => {
                       const rad = ((p.longitude - 90) * Math.PI) / 180;
                       const px = cx + orbitR * Math.cos(rad);
@@ -183,17 +198,17 @@ export default function LiveSkyScreen() {
                           <Circle
                             cx={px}
                             cy={py}
-                            r={isSel ? 11 : 8}
+                            r={isSel ? 13 : 10}
                             fill={color}
-                            stroke={isSel ? '#ffffff' : '#310b4c'}
-                            strokeWidth={isSel ? 2 : 1}
+                            stroke={isSel ? '#ffffff' : '#1b092c'}
+                            strokeWidth={isSel ? 2.5 : 1.5}
                             onPress={() => setSelectedPlanet(p)}
                           />
                           <SvgText
                             x={px}
                             y={py + 4}
                             fill="#1b092c"
-                            fontSize={10}
+                            fontSize={11}
                             fontWeight="bold"
                             textAnchor="middle"
                             onPress={() => setSelectedPlanet(p)}
@@ -205,12 +220,14 @@ export default function LiveSkyScreen() {
                     })}
                   </Svg>
 
-                  <Text style={styles.moonCaption}>
-                    {sky.moonPhaseName} • %{sky.moonIllumination} Aydınlık
-                  </Text>
+                  <View style={styles.moonBadge}>
+                    <Text style={styles.moonCaption}>
+                      {sky.moonPhaseName} • %{sky.moonIllumination} Aydınlık
+                    </Text>
+                  </View>
                 </View>
 
-                {/* Status Pills */}
+                {/* Status Pills (High contrast) */}
                 <View style={styles.pillsRow}>
                   <View style={styles.pill}><Text style={styles.pillText}>Ay: {sky.moonSign}</Text></View>
                   <View style={styles.pill}><Text style={styles.pillText}>Güneş: {sky.sunSign}</Text></View>
@@ -219,6 +236,27 @@ export default function LiveSkyScreen() {
                       {sky.mercuryRetrograde ? 'Merkür Retrosu Aktif' : 'Merkür Düz Seyirde'}
                     </Text>
                   </View>
+                </View>
+
+                {/* Kişisel Doğum Tarihi Bağlantısı */}
+                <View style={styles.whiteCard}>
+                  <Text style={styles.cardTitle}>
+                    {userSignTr ? `Senin Burcun (${userSignTr}) İçin Bugün` : 'Sana Özel Gökyüzü Etkisi'}
+                  </Text>
+                  {userSignTr ? (
+                    <Text style={styles.cardBody}>
+                      Bugün Ay {sky.moonSign} burcunda ve Güneş {sky.sunSign} burcunda ilerlerken, {userSignTr} burcu olarak {sky.summary}
+                    </Text>
+                  ) : (
+                    <>
+                      <Text style={styles.cardBody}>
+                        Profilinde doğum tarihin kayıtlı değil. Doğum tarihini kaydederek bugünkü gökyüzünün burcuna özel etkisini burada görebilirsin.
+                      </Text>
+                      <TouchableOpacity style={styles.ctaBtn} onPress={() => navigation.navigate('Profile')}>
+                        <Text style={styles.ctaText}>Profilinden Doğum Tarihini Gir</Text>
+                      </TouchableOpacity>
+                    </>
+                  )}
                 </View>
 
                 {/* Selected Planet Tap Selector */}
@@ -231,7 +269,7 @@ export default function LiveSkyScreen() {
                         style={[styles.planetChip, active && styles.planetChipActive]}
                         onPress={() => setSelectedPlanet(p)}
                       >
-                        <Text style={[styles.planetChipText, active && { color: '#2b1042' }]}>
+                        <Text style={[styles.planetChipText, active && { color: '#fff' }]}>
                           {PLANET_GLYPHS[p.body]} {p.bodyTr} ({p.sign})
                         </Text>
                       </TouchableOpacity>
@@ -240,7 +278,7 @@ export default function LiveSkyScreen() {
                 </ScrollView>
 
                 {selectedPlanet && (
-                  <View style={styles.glassCard}>
+                  <View style={styles.whiteCard}>
                     <Text style={styles.cardTitle}>
                       {PLANET_GLYPHS[selectedPlanet.body]} {selectedPlanet.bodyTr} • {selectedPlanet.sign} {selectedPlanet.degree}°
                       {selectedPlanet.retrograde ? ' (Retro)' : ''}
@@ -250,17 +288,17 @@ export default function LiveSkyScreen() {
                 )}
 
                 {/* Cosmic Energy Bars */}
-                <View style={styles.glassCard}>
+                <View style={styles.whiteCard}>
                   <Text style={styles.cardTitle}>Günün Kozmik Enerjisi</Text>
                   <Text style={[styles.cardBody, { marginBottom: 12 }]}>{sky.summary}</Text>
-                  {renderEnergyBar('Aşk & Çekim', sky.scores.love, '#f472b6')}
-                  {renderEnergyBar('Kariyer & Para', sky.scores.career, '#fbbf24')}
-                  {renderEnergyBar('Sezgi & Ruh Hali', sky.scores.intuition, '#a78bfa')}
-                  {renderEnergyBar('İletişim & Dikkat', sky.scores.communication, '#60a5fa')}
+                  {renderEnergyBar('Aşk & Çekim', sky.scores.love, '#ec4899')}
+                  {renderEnergyBar('Kariyer & Para', sky.scores.career, '#e7a96a')}
+                  {renderEnergyBar('Sezgi & Ruh Hali', sky.scores.intuition, '#7c3aed')}
+                  {renderEnergyBar('İletişim & Dikkat', sky.scores.communication, '#3b82f6')}
                 </View>
 
                 {/* Upcoming Events & Funnel CTA */}
-                <View style={styles.glassCard}>
+                <View style={styles.whiteCard}>
                   <Text style={styles.cardTitle}>Yaklaşan Gökyüzü Olayları</Text>
                   <Text style={styles.cardBody}>
                     • Dolunay’a {sky.daysToFullMoon} gün kaldı{'\n'}
@@ -285,65 +323,83 @@ export default function LiveSkyScreen() {
 
 const styles = StyleSheet.create({
   container: { padding: 14, paddingBottom: 32 },
-  headerRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 },
-  screenTitle: { fontSize: 21, fontWeight: '700', color: '#ebd38a' },
+  titleBox: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 16,
+    paddingVertical: 12,
+    paddingHorizontal: 16,
+    marginBottom: 12,
+    borderWidth: 1,
+    borderColor: '#E7DBFA',
+    elevation: 2,
+  },
+  headerRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  screenTitle: { fontSize: 20, fontWeight: '700', color: PURPLE },
   shareBtn: {
-    backgroundColor: 'rgba(235,211,138,0.2)',
+    backgroundColor: PURPLE,
     paddingHorizontal: 14,
-    paddingVertical: 6,
-    borderRadius: 14,
+    paddingVertical: 7,
+    borderRadius: 12,
+  },
+  shareBtnText: { color: '#fff', fontWeight: '700', fontSize: 13 },
+  wheelCard: { alignItems: 'center', marginBottom: 12 },
+  moonBadge: {
+    marginTop: 8,
+    backgroundColor: PURPLE,
+    paddingHorizontal: 16,
+    paddingVertical: 7,
+    borderRadius: 16,
     borderWidth: 1,
     borderColor: '#ebd38a',
   },
-  shareBtnText: { color: '#ebd38a', fontWeight: '600', fontSize: 13 },
-  wheelCard: { alignItems: 'center', marginBottom: 10 },
-  moonCaption: { color: '#e9dcf7', fontSize: 13, marginTop: 6, fontWeight: '600' },
+  moonCaption: { color: '#FFFFFF', fontSize: 13, fontWeight: '700' },
   pillsRow: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: 8, marginBottom: 12 },
   pill: {
-    backgroundColor: 'rgba(49,11,76,0.85)',
+    backgroundColor: PURPLE,
     borderRadius: 16,
-    paddingHorizontal: 12,
-    paddingVertical: 6,
+    paddingHorizontal: 13,
+    paddingVertical: 7,
     borderWidth: 1,
-    borderColor: 'rgba(235,211,138,0.35)',
+    borderColor: '#ebd38a',
   },
-  retroActive: { borderColor: '#f87171', backgroundColor: 'rgba(127,29,29,0.55)' },
-  retroCalm: { borderColor: '#ebd38a', backgroundColor: 'rgba(95,61,159,0.55)' },
-  pillText: { color: '#fff', fontSize: 12, fontWeight: '600' },
+  retroActive: { backgroundColor: '#b91c1c', borderColor: '#fecaca' },
+  retroCalm: { backgroundColor: '#4c2882', borderColor: '#ebd38a' },
+  pillText: { color: '#FFFFFF', fontSize: 12, fontWeight: '700' },
   planetStrip: { marginBottom: 12 },
   planetChip: {
-    backgroundColor: 'rgba(49,11,76,0.8)',
+    backgroundColor: '#FFFFFF',
     borderRadius: 12,
-    paddingHorizontal: 11,
-    paddingVertical: 7,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
     marginRight: 8,
     borderWidth: 1,
-    borderColor: 'rgba(235,211,138,0.3)',
+    borderColor: '#D8C8F2',
   },
-  planetChipActive: { backgroundColor: '#ebd38a' },
-  planetChipText: { color: '#f3e8ff', fontSize: 12, fontWeight: '600' },
-  glassCard: {
-    backgroundColor: 'rgba(49, 11, 76, 0.88)',
+  planetChipActive: { backgroundColor: PURPLE, borderColor: PURPLE },
+  planetChipText: { color: PURPLE, fontSize: 12, fontWeight: '700' },
+  whiteCard: {
+    backgroundColor: '#FFFFFF',
     borderRadius: 16,
     padding: 15,
     marginBottom: 12,
     borderWidth: 1,
-    borderColor: 'rgba(235, 211, 138, 0.3)',
+    borderColor: '#E7DBFA',
+    elevation: 2,
   },
-  cardTitle: { color: '#ebd38a', fontSize: 15, fontWeight: '700', marginBottom: 6 },
-  cardBody: { color: '#f3e8ff', fontSize: 13, lineHeight: 20 },
+  cardTitle: { color: PURPLE, fontSize: 15, fontWeight: '700', marginBottom: 6 },
+  cardBody: { color: '#3b2c52', fontSize: 13, lineHeight: 20 },
   barWrap: { marginBottom: 10 },
   barHeader: { flexDirection: 'row', justifyContent: 'space-between', marginBottom: 4 },
-  barLabel: { color: '#e9dcf7', fontSize: 13 },
-  barScore: { color: '#ebd38a', fontWeight: '700', fontSize: 13 },
-  barTrack: { height: 8, borderRadius: 6, backgroundColor: 'rgba(255,255,255,0.12)', overflow: 'hidden' },
+  barLabel: { color: '#3b2c52', fontSize: 13, fontWeight: '600' },
+  barScore: { color: PURPLE, fontWeight: '700', fontSize: 13 },
+  barTrack: { height: 8, borderRadius: 6, backgroundColor: '#EFE7FA', overflow: 'hidden' },
   barFill: { height: 8, borderRadius: 6 },
   ctaBtn: {
     marginTop: 12,
-    backgroundColor: '#e7a96a',
+    backgroundColor: YELLOW,
     borderRadius: 12,
     paddingVertical: 12,
     alignItems: 'center',
   },
-  ctaText: { color: '#2b1042', fontWeight: '700', fontSize: 14 },
+  ctaText: { color: '#FFFFFF', fontWeight: '700', fontSize: 14 },
 });

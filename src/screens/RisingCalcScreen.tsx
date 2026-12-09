@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, ScrollView } from 'react-native';
+import React, { useEffect, useState } from 'react';
+import { View, Text, StyleSheet, TouchableOpacity, ScrollView, Modal } from 'react-native';
 import DatePicker from 'react-native-date-picker';
 import { useNavigation } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
@@ -9,16 +9,24 @@ import SweetAlert from '../components/SweetAlert';
 import SelectPicker from '../components/SelectPicker';
 import cityData from '../utils/cityData.json';
 import fortuneService from '../services/fortuneService';
+import { getProfile } from '../services/userService';
+import { parseProfileDate } from '../utils/zodiacFromDate';
 import { RootStackParamList } from '../types/navigation';
+
+const PURPLE = '#5f3d9f';
+const YELLOW = '#e7a96a';
 
 export default function RisingCalcScreen() {
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
   const [birthDate, setBirthDate] = useState(new Date(1996, 4, 15));
   const [birthTime, setBirthTime] = useState(new Date(1996, 4, 15, 12, 0));
+  const [hasProfileBirthDate, setHasProfileBirthDate] = useState(false);
   const [isTimeKnown, setIsTimeKnown] = useState(true);
   const [selectedCity, setSelectedCity] = useState('İstanbul');
   const [dateOpen, setDateOpen] = useState(false);
   const [timeOpen, setTimeOpen] = useState(false);
+  const [tempDate, setTempDate] = useState(birthDate);
+  const [tempTime, setTempTime] = useState(birthTime);
   const [loading, setLoading] = useState(false);
   const [result, setResult] = useState<{
     sunSign: string;
@@ -30,6 +38,19 @@ export default function RisingCalcScreen() {
   } | null>(null);
   const [alertVisible, setAlertVisible] = useState(false);
   const [alertMessage, setAlertMessage] = useState('');
+
+  useEffect(() => {
+    getProfile()
+      .then(p => {
+        const parsed = parseProfileDate(p?.birthDate);
+        if (parsed) {
+          setBirthDate(parsed);
+          setTempDate(parsed);
+          setHasProfileBirthDate(true);
+        }
+      })
+      .catch(() => {});
+  }, []);
 
   const cityList = cityData.map(c => ({ label: c.il, value: c.il }));
 
@@ -60,14 +81,25 @@ export default function RisingCalcScreen() {
     <View style={{ flex: 1 }}>
       <Layout showHeader showFooter>
         <ScrollView contentContainerStyle={styles.container}>
-          <View style={styles.card}>
+          <View style={styles.titleBox}>
             <Text style={styles.title}>Ücretsiz Yükselen & Ay Burcu</Text>
+            <View style={styles.titleLine} />
             <Text style={styles.subtitle}>
               Doğum bilgilerini girerek Güneş, Ay ve Yükselen burcunu anında öğren.
             </Text>
+          </View>
+
+          <View style={styles.card}>
+            {!hasProfileBirthDate && (
+              <TouchableOpacity style={styles.infoNote} onPress={() => navigation.navigate('Profile')}>
+                <Text style={styles.infoNoteText}>
+                  💡 Doğum tarihini profiline kaydedersen bir sonraki girişinde otomatik doldurulur.
+                </Text>
+              </TouchableOpacity>
+            )}
 
             <Text style={styles.label}>Doğum Tarihi</Text>
-            <TouchableOpacity style={styles.btnInput} onPress={() => setDateOpen(true)}>
+            <TouchableOpacity style={styles.btnInput} onPress={() => { setTempDate(birthDate); setDateOpen(true); }}>
               <Text style={styles.btnInputText}>{birthDate.toLocaleDateString('tr-TR')}</Text>
             </TouchableOpacity>
 
@@ -77,12 +109,14 @@ export default function RisingCalcScreen() {
                 style={[styles.toggleBtn, isTimeKnown && styles.toggleBtnActive]}
                 onPress={() => setIsTimeKnown(!isTimeKnown)}
               >
-                <Text style={styles.toggleText}>{isTimeKnown ? 'Evet' : 'Bilmiyorum'}</Text>
+                <Text style={[styles.toggleText, isTimeKnown && { color: '#fff' }]}>
+                  {isTimeKnown ? 'Evet' : 'Bilmiyorum'}
+                </Text>
               </TouchableOpacity>
             </View>
 
             {isTimeKnown && (
-              <TouchableOpacity style={styles.btnInput} onPress={() => setTimeOpen(true)}>
+              <TouchableOpacity style={styles.btnInput} onPress={() => { setTempTime(birthTime); setTimeOpen(true); }}>
                 <Text style={styles.btnInputText}>{birthTime.toTimeString().slice(0, 5)}</Text>
               </TouchableOpacity>
             )}
@@ -118,27 +152,54 @@ export default function RisingCalcScreen() {
         </ScrollView>
       </Layout>
 
-      <DatePicker
-        modal
-        open={dateOpen}
-        date={birthDate}
-        mode="date"
-        locale="tr"
-        maximumDate={new Date()}
-        minimumDate={new Date(1920, 0, 1)}
-        onConfirm={d => { setDateOpen(false); setBirthDate(d); }}
-        onCancel={() => setDateOpen(false)}
-      />
-      <DatePicker
-        modal
-        open={timeOpen}
-        date={birthTime}
-        mode="time"
-        locale="tr"
-        is24hourSource="locale"
-        onConfirm={d => { setTimeOpen(false); setBirthTime(d); }}
-        onCancel={() => setTimeOpen(false)}
-      />
+      <Modal visible={dateOpen} transparent animationType="fade" onRequestClose={() => setDateOpen(false)}>
+        <View style={styles.pickerBackdrop}>
+          <View style={styles.pickerBox}>
+            <Text style={styles.pickerTitle}>Doğum Tarihi Seç</Text>
+            <DatePicker
+              date={tempDate}
+              mode="date"
+              locale="tr"
+              maximumDate={new Date()}
+              minimumDate={new Date(1920, 0, 1)}
+              onDateChange={setTempDate}
+              theme="light"
+            />
+            <View style={styles.pickerBtnRow}>
+              <TouchableOpacity style={styles.pickerCancel} onPress={() => setDateOpen(false)}>
+                <Text style={styles.pickerBtnText}>İptal</Text>
+              </TouchableOpacity>
+              <TouchableOpacity style={styles.pickerConfirm} onPress={() => { setBirthDate(tempDate); setDateOpen(false); }}>
+                <Text style={styles.pickerBtnText}>Tamam</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
+
+      <Modal visible={timeOpen} transparent animationType="fade" onRequestClose={() => setTimeOpen(false)}>
+        <View style={styles.pickerBackdrop}>
+          <View style={styles.pickerBox}>
+            <Text style={styles.pickerTitle}>Doğum Saati Seç</Text>
+            <DatePicker
+              date={tempTime}
+              mode="time"
+              locale="tr"
+              is24hourSource="locale"
+              onDateChange={setTempTime}
+              theme="light"
+            />
+            <View style={styles.pickerBtnRow}>
+              <TouchableOpacity style={styles.pickerCancel} onPress={() => setTimeOpen(false)}>
+                <Text style={styles.pickerBtnText}>İptal</Text>
+              </TouchableOpacity>
+              <TouchableOpacity style={styles.pickerConfirm} onPress={() => { setBirthTime(tempTime); setTimeOpen(false); }}>
+                <Text style={styles.pickerBtnText}>Tamam</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
 
       <Loader visible={loading} />
       <SweetAlert visible={alertVisible} message={alertMessage} onClose={() => setAlertVisible(false)} />
@@ -148,39 +209,67 @@ export default function RisingCalcScreen() {
 
 const styles = StyleSheet.create({
   container: { padding: 16, paddingBottom: 32 },
+  titleBox: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 16,
+    padding: 16,
+    marginBottom: 12,
+    borderWidth: 1,
+    borderColor: '#E7DBFA',
+    alignItems: 'center',
+    elevation: 2,
+  },
+  title: { fontSize: 20, fontWeight: '700', color: PURPLE, textAlign: 'center' },
+  titleLine: { width: 60, height: 3, backgroundColor: YELLOW, borderRadius: 2, marginVertical: 8 },
+  subtitle: { fontSize: 13, color: '#4c3b66', textAlign: 'center' },
   card: {
-    backgroundColor: 'rgba(49, 11, 76, 0.88)',
+    backgroundColor: '#FFFFFF',
     borderRadius: 16,
     padding: 18,
     borderWidth: 1,
-    borderColor: 'rgba(235, 211, 138, 0.35)',
+    borderColor: '#E7DBFA',
+    elevation: 2,
   },
-  title: { fontSize: 20, fontWeight: '700', color: '#ebd38a', textAlign: 'center', marginBottom: 6 },
-  subtitle: { fontSize: 13, color: '#e6d8f5', textAlign: 'center', marginBottom: 14 },
-  label: { fontSize: 13, fontWeight: '600', color: '#ebd38a', marginBottom: 6, marginTop: 10 },
+  infoNote: {
+    backgroundColor: '#F5EEFF',
+    borderRadius: 10,
+    padding: 10,
+    marginBottom: 8,
+    borderWidth: 1,
+    borderColor: '#D8C8F2',
+  },
+  infoNoteText: { color: PURPLE, fontSize: 12, lineHeight: 17, textAlign: 'center', fontWeight: '600' },
+  label: { fontSize: 13, fontWeight: '700', color: PURPLE, marginBottom: 6, marginTop: 10 },
   rowBetween: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 10, marginBottom: 6 },
   btnInput: {
-    backgroundColor: 'rgba(255,255,255,0.1)',
+    backgroundColor: '#F7F3FC',
     borderRadius: 10,
     padding: 12,
     borderWidth: 1,
-    borderColor: 'rgba(235,211,138,0.25)',
+    borderColor: '#D8C8F2',
   },
-  btnInputText: { color: '#fff', fontSize: 15 },
-  toggleBtn: { backgroundColor: 'rgba(255,255,255,0.15)', paddingHorizontal: 12, paddingVertical: 5, borderRadius: 10 },
-  toggleBtnActive: { backgroundColor: '#5f3d9f', borderWidth: 1, borderColor: '#ebd38a' },
-  toggleText: { color: '#fff', fontSize: 12, fontWeight: '600' },
-  calcBtn: { marginTop: 18, backgroundColor: '#ebd38a', borderRadius: 12, paddingVertical: 13, alignItems: 'center' },
-  calcBtnText: { color: '#2b1042', fontWeight: '700', fontSize: 15 },
+  btnInputText: { color: '#2b1042', fontSize: 15, fontWeight: '600' },
+  toggleBtn: { backgroundColor: '#EFE7FA', paddingHorizontal: 14, paddingVertical: 6, borderRadius: 10 },
+  toggleBtnActive: { backgroundColor: PURPLE },
+  toggleText: { color: PURPLE, fontSize: 12, fontWeight: '700' },
+  calcBtn: { marginTop: 18, backgroundColor: PURPLE, borderRadius: 12, paddingVertical: 14, alignItems: 'center' },
+  calcBtnText: { color: '#FFFFFF', fontWeight: '700', fontSize: 15 },
   resultBox: {
     marginTop: 18,
     padding: 14,
     borderRadius: 12,
-    backgroundColor: 'rgba(255,255,255,0.08)',
+    backgroundColor: '#FAF6FF',
     borderWidth: 1,
-    borderColor: 'rgba(235,211,138,0.3)',
+    borderColor: '#D8C8F2',
   },
-  resItem: { color: '#fff', fontSize: 14, fontWeight: '600', marginBottom: 8 },
-  ctaBtn: { marginTop: 10, backgroundColor: '#e7a96a', borderRadius: 10, paddingVertical: 12, alignItems: 'center' },
-  ctaText: { color: '#2b1042', fontWeight: '700', fontSize: 13 },
+  resItem: { color: PURPLE, fontSize: 14, fontWeight: '700', marginBottom: 8 },
+  ctaBtn: { marginTop: 10, backgroundColor: YELLOW, borderRadius: 10, paddingVertical: 12, alignItems: 'center' },
+  ctaText: { color: '#FFFFFF', fontWeight: '700', fontSize: 13 },
+  pickerBackdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.45)', justifyContent: 'center', alignItems: 'center' },
+  pickerBox: { backgroundColor: '#FFFFFF', borderRadius: 16, padding: 18, width: '88%', alignItems: 'center' },
+  pickerTitle: { fontSize: 16, fontWeight: '700', color: PURPLE, marginBottom: 8 },
+  pickerBtnRow: { flexDirection: 'row', gap: 12, marginTop: 12 },
+  pickerCancel: { backgroundColor: YELLOW, paddingHorizontal: 22, paddingVertical: 10, borderRadius: 10 },
+  pickerConfirm: { backgroundColor: PURPLE, paddingHorizontal: 22, paddingVertical: 10, borderRadius: 10 },
+  pickerBtnText: { color: '#FFFFFF', fontWeight: '700' },
 });

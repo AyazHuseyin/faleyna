@@ -787,6 +787,20 @@ export default function HomeScreen() {
             </View>
           )}
 
+          {/* İçini Dök / Dert Köşesi */}
+          <View style={styles.intentCardContainerModern}>
+            <TouchableOpacity onPress={() => navigation.navigate('Confession')} activeOpacity={0.9} style={styles.intentCardModern}>
+              <View style={styles.intentBadgeModern}>
+                <Text style={styles.intentBadgeTextModern}>💬</Text>
+              </View>
+              <View style={styles.intentContentModern}>
+                <Text style={styles.intentTitleModern}>İçini Dök (Dert Köşesi)</Text>
+                <Text style={styles.intentSubtitleModern}>Kayıtsız & Gizli Sohbet</Text>
+              </View>
+              <View style={styles.intentChevronModern}><Text style={styles.intentChevronTextModern}>❯</Text></View>
+            </TouchableOpacity>
+          </View>
+
           {/* Keşfet & Günlük Araçlar */}
           <View style={styles.toolsGrid}>
             <TouchableOpacity style={styles.toolTile} onPress={() => navigation.navigate('RisingCalc')}>

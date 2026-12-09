@@ -64,6 +64,7 @@ import RisingCalcScreen from './src/screens/RisingCalcScreen';
 import DreamDictionaryScreen from './src/screens/DreamDictionaryScreen';
 import PendulumScreen from './src/screens/PendulumScreen';
 import MiniCompatibilityScreen from './src/screens/MiniCompatibilityScreen';
+import ConfessionScreen from './src/screens/ConfessionScreen';
 
 import { startSignalR, stopSignalR } from './src/realTime/startSignalR';
 import eventBus from './src/utils/eventBus';
@@ -319,6 +320,7 @@ function App() {
                 <Stack.Screen name="DreamDictionary" component={DreamDictionaryScreen} />
                 <Stack.Screen name="Pendulum" component={PendulumScreen} />
                 <Stack.Screen name="MiniCompatibility" component={MiniCompatibilityScreen} />
+                <Stack.Screen name="Confession" component={ConfessionScreen} />
               </Stack.Navigator>
             </NavigationContainer>
           </View>

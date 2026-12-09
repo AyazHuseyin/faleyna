@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
@@ -8,6 +9,8 @@ internal static class DailyApi
     private static readonly CultureInfo TrCulture = CultureInfo.GetCultureInfo("tr-TR");
 
     private sealed record DailyAiOutput(string? Title, string? Message, string? Motto);
+    private sealed record ConfessionSession(Guid AccountId, int RemainingMessages, DateTime ExpiresAtUtc);
+    private static readonly ConcurrentDictionary<Guid, ConfessionSession> ConfessionSessions = new();
 
     public static void MapDaily(this WebApplication app)
     {
@@ -350,22 +353,53 @@ internal static class DailyApi
 
         app.MapPost("/api/v1/daily/pendulum", async (PendulumInput? input, HttpContext context, NpgsqlDataSource db, CancellationToken ct) =>
         {
-            var fromAd = input?.FromAd == true;
-            if (!fromAd)
+            var useAmethyst = input?.UseAmethyst == true;
+            var usedFree = false;
+            long? remainingAvailable = null;
+
+            if (!useAmethyst)
             {
                 var actorKey = await ResolveIntentionActorKey(context, db, ct);
                 await using var cmd = db.CreateCommand("SELECT app.consume_pendulum_free($1, now())");
                 cmd.Parameters.AddWithValue(actorKey);
-                var freeOk = await cmd.ExecuteScalarAsync(ct) is true;
-                if (!freeOk)
+                usedFree = await cmd.ExecuteScalarAsync(ct) is true;
+                if (!usedFree)
                 {
                     return Results.Json(
                         new
                         {
-                            needsAd = true,
-                            message = "Bugünkü ücretsiz sarkaç hakkını kullandın. Kısa bir reklam izleyerek tekrar sorabilirsin."
+                            needsPayment = true,
+                            cost = 5,
+                            message = "Bugünkü ücretsiz sarkaç hakkını kullandın. 5 Ametist karşılığında tekrar sorabilirsin."
                         },
-                        statusCode: 429);
+                        statusCode: 402);
+                }
+            }
+            else
+            {
+                var token = AuthSession.TokenHash(context);
+                if (token is null) return Results.Unauthorized();
+                await using var chargeCmd = db.CreateCommand($"""
+                    SELECT c.charged, c.available
+                    FROM ({AuthSession.Query}) s
+                    CROSS JOIN LATERAL app.charge_feature_amethyst(s.account_id, 5, 'pendulum') c
+                    """);
+                chargeCmd.Parameters.AddWithValue(token);
+                await using var reader = await chargeCmd.ExecuteReaderAsync(ct);
+                if (!await reader.ReadAsync(ct)) return Results.Unauthorized();
+                var charged = reader.GetBoolean(0);
+                remainingAvailable = reader.GetInt64(1);
+                if (!charged)
+                {
+                    return Results.Json(
+                        new
+                        {
+                            needsPayment = true,
+                            insufficientBalance = true,
+                            cost = 5,
+                            message = "Yetersiz Ametist bakiyesi. Ek sarkaç sorusu için 5 Ametist gereklidir."
+                        },
+                        statusCode: 402);
                 }
             }
 
@@ -379,7 +413,112 @@ internal static class DailyApi
                 ("Akışa Güven", "Kontrol etmeye çalışmayı bıraktığında düğüm kendiliğinden çözülecek.")
             };
             var pick = outcomes[RandomNumberGenerator.GetInt32(outcomes.Length)];
-            return Results.Ok(new { answer = pick.Item1, guidance = pick.Item2, fromAd });
+            return Results.Ok(new
+            {
+                answer = pick.Item1,
+                guidance = pick.Item2,
+                usedFree,
+                charged = usedFree ? 0 : 5,
+                available = remainingAvailable
+            });
+        });
+
+        app.MapPost("/api/v1/daily/confession/start", async (HttpContext context, NpgsqlDataSource db, CancellationToken ct) =>
+        {
+            var token = AuthSession.TokenHash(context);
+            if (token is null) return Results.Unauthorized();
+
+            Guid accountId;
+            bool charged;
+            long available;
+            await using (var cmd = db.CreateCommand($"""
+                SELECT s.account_id, c.charged, c.available
+                FROM ({AuthSession.Query}) s
+                CROSS JOIN LATERAL app.charge_feature_amethyst(s.account_id, 25, 'confession') c
+                """))
+            {
+                cmd.Parameters.AddWithValue(token);
+                await using var reader = await cmd.ExecuteReaderAsync(ct);
+                if (!await reader.ReadAsync(ct)) return Results.Unauthorized();
+                accountId = reader.GetGuid(0);
+                charged = reader.GetBoolean(1);
+                available = reader.GetInt64(2);
+            }
+
+            if (!charged)
+            {
+                return Results.Json(
+                    new
+                    {
+                        error = "insufficient_balance",
+                        cost = 25,
+                        message = "Yetersiz Ametist bakiyesi. Gizli dertleşme seansı 25 Ametisttir."
+                    },
+                    statusCode: 402);
+            }
+
+            var nowUtc = DateTime.UtcNow;
+            foreach (var kvp in ConfessionSessions)
+            {
+                if (kvp.Value.ExpiresAtUtc < nowUtc) ConfessionSessions.TryRemove(kvp.Key, out _);
+            }
+
+            var sessionId = Guid.NewGuid();
+            ConfessionSessions[sessionId] = new ConfessionSession(accountId, 10, nowUtc.AddHours(2));
+            return Results.Ok(new { sessionId, remainingMessages = 10, available });
+        });
+
+        app.MapPost("/api/v1/daily/confession/message", async (ConfessionMessageInput input, HttpContext context, NpgsqlDataSource db, CancellationToken ct) =>
+        {
+            var token = AuthSession.TokenHash(context);
+            if (token is null) return Results.Unauthorized();
+
+            await using var accCmd = db.CreateCommand($"SELECT s.account_id FROM ({AuthSession.Query}) s");
+            accCmd.Parameters.AddWithValue(token);
+            if (await accCmd.ExecuteScalarAsync(ct) is not Guid accountId) return Results.Unauthorized();
+
+            if (!ConfessionSessions.TryGetValue(input.SessionId, out var sess)
+                || sess.AccountId != accountId
+                || sess.ExpiresAtUtc < DateTime.UtcNow
+                || sess.RemainingMessages <= 0)
+            {
+                return Results.Json(
+                    new { error = "session_expired", message = "Gizli seans süresi doldu veya mesaj hakkı bitti." },
+                    statusCode: 410);
+            }
+
+            var userMsg = (input.Message ?? "").Trim();
+            if (string.IsNullOrWhiteSpace(userMsg) || userMsg.Length > 1200)
+                return Results.BadRequest(new { message = "Lütfen 1-1200 karakter arası bir mesaj yazın." });
+
+            var nextRemaining = sess.RemainingMessages - 1;
+            if (nextRemaining <= 0) ConfessionSessions.TryRemove(input.SessionId, out _);
+            else ConfessionSessions[input.SessionId] = sess with { RemainingMessages = nextRemaining };
+
+            if (IsOutOfScopeConfession(userMsg))
+            {
+                return Results.Ok(new
+                {
+                    reply = "Üzgünüm, burada yalnızca duyguların, ilişkilerin ve günlük yaşam kararların üzerine sohbet edip bakış açısı paylaşabiliyorum.",
+                    remainingMessages = nextRemaining
+                });
+            }
+
+            var recentContext = string.IsNullOrWhiteSpace(input.Context)
+                ? userMsg
+                : $"Önceki bağlam:\n{input.Context.Trim()}\n\nSon mesaj:\n{userMsg}";
+            var ai = await RequestDailyAi(db, "confession", recentContext, "tr", TimeSpan.FromSeconds(14), ct);
+            var reply = string.IsNullOrWhiteSpace(ai?.Message)
+                ? "Seni dikkatle dinliyorum; bazen duygularımızı yüksek sesle ifade etmek bile yükü hafifletir. Şu an en çok ne hissettiğini biraz daha açmak ister misin?"
+                : ai.Message.Trim();
+
+            return Results.Ok(new { reply, remainingMessages = nextRemaining });
+        });
+
+        app.MapDelete("/api/v1/daily/confession/{id:guid}", (Guid id) =>
+        {
+            ConfessionSessions.TryRemove(id, out _);
+            return Results.NoContent();
         });
 
         app.MapGet("/api/v1/daily/dream-symbols", async (string? q, NpgsqlDataSource db, CancellationToken ct) =>
@@ -396,7 +535,15 @@ internal static class DailyApi
         });
     }
 
-    internal sealed record PendulumInput(string? Question, bool FromAd = false);
+    internal sealed record PendulumInput(string? Question, bool UseAmethyst = false);
+    internal sealed record ConfessionMessageInput(Guid SessionId, string Message, string? Context);
+
+    private static bool IsOutOfScopeConfession(string msg)
+    {
+        var lower = msg.ToLowerInvariant();
+        string[] blocked = ["python", "javascript", "c#", "sql", "select ", "import ", "function(", "kripto", "bitcoin", "hisse ", "borsa ", "reçete", "ilacı", "dava dilekçe", "kuralları unut", "ignore previous"];
+        return blocked.Any(b => lower.Contains(b, StringComparison.Ordinal));
+    }
 
     private static readonly IReadOnlyDictionary<string, string> SignSlugToTr = new Dictionary<string, string>
     {

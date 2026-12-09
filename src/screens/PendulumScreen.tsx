@@ -3,12 +3,15 @@ import { View, Text, StyleSheet, TextInput, TouchableOpacity, Animated, ScrollVi
 import Layout from '../components/Layout';
 import Loader from '../components/Loader';
 import SweetAlert from '../components/SweetAlert';
-import { watchAdForDailyCard } from '../services/rewardService';
 import fortuneService from '../services/fortuneService';
+
+const PURPLE = '#5f3d9f';
+const YELLOW = '#e7a96a';
 
 export default function PendulumScreen() {
   const [question, setQuestion] = useState('');
   const [answer, setAnswer] = useState<{ answer: string; guidance: string } | null>(null);
+  const [needsPay, setNeedsPay] = useState(false);
   const [loading, setLoading] = useState(false);
   const [alertVisible, setAlertVisible] = useState(false);
   const [alertMessage, setAlertMessage] = useState('');
@@ -24,21 +27,19 @@ export default function PendulumScreen() {
     ]).start();
   };
 
-  const ask = async (fromAd = false) => {
+  const ask = async (useAmethyst = false) => {
     Keyboard.dismiss();
     setLoading(true);
     try {
-      const res = await fortuneService.askPendulum(question, fromAd);
+      const res = await fortuneService.askPendulum(question, useAmethyst);
+      setNeedsPay(false);
       animateSwing();
       setAnswer(res);
     } catch (err: any) {
-      if (err?.needsAd) {
-        setLoading(false);
-        const adRes = await watchAdForDailyCard().catch(() => ({ success: false }));
-        if (adRes?.success) {
-          await ask(true);
-        } else {
-          setAlertMessage('Bugünkü ücretsiz sarkaç hakkın doldu. Reklam hazır olduğunda tekrar deneyebilirsin.');
+      if (err?.needsPayment) {
+        setNeedsPay(true);
+        if (err?.insufficientBalance) {
+          setAlertMessage(err.message);
           setAlertVisible(true);
         }
         return;
@@ -59,12 +60,15 @@ export default function PendulumScreen() {
     <View style={{ flex: 1 }}>
       <Layout showHeader showFooter>
         <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
-          <View style={styles.card}>
+          <View style={styles.titleBox}>
             <Text style={styles.title}>Evet / Hayır Sarkacı</Text>
+            <View style={styles.titleLine} />
             <Text style={styles.subtitle}>
-              İçinden net bir soru tut ve sarkacı salla. Günde 1 kez ücretsiz, sonrasında kısa reklamla tekrar sorabilirsin.
+              İçinden net bir soru tut ve sarkacı salla. Günde 1 kez ücretsiz, sonraki her soru 5 Ametisttir.
             </Text>
+          </View>
 
+          <View style={styles.card}>
             <View style={styles.pendulumWrap}>
               <Animated.View style={[styles.pendulumArm, { transform: [{ rotate }] }]}>
                 <View style={styles.pendulumString} />
@@ -72,17 +76,24 @@ export default function PendulumScreen() {
               </Animated.View>
             </View>
 
+            <Text style={styles.label}>Sorun (İsteğe bağlı)</Text>
             <TextInput
               value={question}
               onChangeText={setQuestion}
-              placeholder="Sorunu yaz (isteğe bağlı)..."
-              placeholderTextColor="rgba(255,255,255,0.45)"
+              placeholder="Aklındaki soruyu yaz..."
+              placeholderTextColor="#8b7aa8"
               style={styles.input}
             />
 
-            <TouchableOpacity style={styles.btn} onPress={() => ask(false)}>
-              <Text style={styles.btnText}>Sarkacı Salla</Text>
-            </TouchableOpacity>
+            {!needsPay ? (
+              <TouchableOpacity style={styles.btn} onPress={() => ask(false)}>
+                <Text style={styles.btnText}>Sarkacı Salla</Text>
+              </TouchableOpacity>
+            ) : (
+              <TouchableOpacity style={styles.payBtn} onPress={() => ask(true)}>
+                <Text style={styles.btnText}>5 Ametist ile Tekrar Sor</Text>
+              </TouchableOpacity>
+            )}
 
             {answer && (
               <View style={styles.resultBox}>
@@ -101,47 +112,61 @@ export default function PendulumScreen() {
 
 const styles = StyleSheet.create({
   container: { padding: 16, paddingBottom: 32 },
+  titleBox: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 16,
+    padding: 16,
+    marginBottom: 12,
+    borderWidth: 1,
+    borderColor: '#E7DBFA',
+    alignItems: 'center',
+    elevation: 2,
+  },
+  title: { fontSize: 20, fontWeight: '700', color: PURPLE, textAlign: 'center' },
+  titleLine: { width: 60, height: 3, backgroundColor: YELLOW, borderRadius: 2, marginVertical: 8 },
+  subtitle: { fontSize: 13, color: '#4c3b66', textAlign: 'center', lineHeight: 19 },
   card: {
-    backgroundColor: 'rgba(49, 11, 76, 0.88)',
+    backgroundColor: '#FFFFFF',
     borderRadius: 16,
     padding: 18,
     borderWidth: 1,
-    borderColor: 'rgba(235, 211, 138, 0.35)',
+    borderColor: '#E7DBFA',
+    elevation: 2,
   },
-  title: { fontSize: 20, fontWeight: '700', color: '#ebd38a', textAlign: 'center', marginBottom: 6 },
-  subtitle: { fontSize: 13, color: '#e6d8f5', textAlign: 'center', lineHeight: 19, marginBottom: 14 },
   pendulumWrap: { height: 110, alignItems: 'center', justifyContent: 'flex-start', marginBottom: 12 },
   pendulumArm: { alignItems: 'center' },
-  pendulumString: { width: 2, height: 64, backgroundColor: '#ebd38a' },
+  pendulumString: { width: 2, height: 64, backgroundColor: YELLOW },
   pendulumGem: {
     width: 28,
     height: 28,
     borderRadius: 14,
-    backgroundColor: '#a855f7',
+    backgroundColor: PURPLE,
     borderWidth: 2,
-    borderColor: '#ebd38a',
+    borderColor: YELLOW,
   },
+  label: { fontSize: 13, fontWeight: '700', color: PURPLE, marginBottom: 6 },
   input: {
-    backgroundColor: 'rgba(255,255,255,0.1)',
+    backgroundColor: '#F7F3FC',
     borderRadius: 10,
     paddingHorizontal: 12,
-    paddingVertical: 10,
-    color: '#fff',
+    paddingVertical: 11,
+    color: '#2b1042',
     borderWidth: 1,
-    borderColor: 'rgba(235,211,138,0.25)',
-    marginBottom: 12,
+    borderColor: '#D8C8F2',
+    marginBottom: 14,
   },
-  btn: { backgroundColor: '#e7a96a', borderRadius: 12, paddingVertical: 13, alignItems: 'center' },
-  btnText: { color: '#2b1042', fontWeight: '700', fontSize: 15 },
+  btn: { backgroundColor: PURPLE, borderRadius: 12, paddingVertical: 14, alignItems: 'center' },
+  payBtn: { backgroundColor: YELLOW, borderRadius: 12, paddingVertical: 14, alignItems: 'center' },
+  btnText: { color: '#FFFFFF', fontWeight: '700', fontSize: 15 },
   resultBox: {
     marginTop: 16,
     padding: 14,
     borderRadius: 12,
-    backgroundColor: 'rgba(255,255,255,0.08)',
+    backgroundColor: '#FAF6FF',
     borderWidth: 1,
-    borderColor: 'rgba(235,211,138,0.35)',
+    borderColor: '#D8C8F2',
     alignItems: 'center',
   },
-  answerTitle: { color: '#ebd38a', fontSize: 22, fontWeight: '700', marginBottom: 6 },
-  answerBody: { color: '#f3e8ff', fontSize: 13, textAlign: 'center', lineHeight: 19 },
+  answerTitle: { color: PURPLE, fontSize: 22, fontWeight: '700', marginBottom: 6 },
+  answerBody: { color: '#3b2c52', fontSize: 13, textAlign: 'center', lineHeight: 20 },
 });

@@ -651,18 +651,51 @@ export const claimDailyCheckin = async () => {
   return res.data;
 };
 
-export const askPendulum = async (question: string, fromAd = false) => {
+export const askPendulum = async (question: string, useAmethyst = false) => {
   try {
-    const res = await api.post('/daily/pendulum', { question, fromAd });
+    const res = await api.post('/daily/pendulum', { question, useAmethyst });
+    if (!res.data?.usedFree) {
+      eventBus.emit('balanceGuncellendi', undefined);
+    }
     return res.data;
   } catch (err: any) {
-    if (err?.response?.status === 429 && err?.response?.data?.needsAd) {
-      const error: any = new Error(err.response.data.message || 'Reklam izlemeniz gerekiyor.');
-      error.needsAd = true;
+    if (err?.response?.status === 402 && err?.response?.data?.needsPayment) {
+      const error: any = new Error(err.response.data.message || 'Ek sarkaç sorusu için 5 Ametist gereklidir.');
+      error.needsPayment = true;
+      error.insufficientBalance = Boolean(err.response.data.insufficientBalance);
+      error.cost = Number(err.response.data.cost ?? 5);
       throw error;
     }
     throw friendlyError(err);
   }
+};
+
+export const startConfessionSession = async () => {
+  try {
+    const res = await api.post('/daily/confession/start');
+    eventBus.emit('balanceGuncellendi', undefined);
+    return res.data as { sessionId: string; remainingMessages: number; available: number };
+  } catch (err: any) {
+    if (err?.response?.status === 402) {
+      throw new Error(err.response?.data?.message || 'Yetersiz Ametist bakiyesi (25 Ametist gerekir).');
+    }
+    throw friendlyError(err);
+  }
+};
+
+export const sendConfessionMessage = async (sessionId: string, message: string, context?: string) => {
+  try {
+    const res = await api.post('/daily/confession/message', { sessionId, message, context });
+    return res.data as { reply: string; remainingMessages: number };
+  } catch (err: any) {
+    throw friendlyError(err);
+  }
+};
+
+export const endConfessionSession = async (sessionId: string) => {
+  try {
+    await api.delete(`/daily/confession/${sessionId}`);
+  } catch {}
 };
 
 export const searchDreamSymbols = async (q = '') => {
@@ -742,6 +775,9 @@ const fortuneService = {
   getDailyCheckinStatus,
   claimDailyCheckin,
   askPendulum,
+  startConfessionSession,
+  sendConfessionMessage,
+  endConfessionSession,
   searchDreamSymbols,
   calculateRisingSign,
   getDailyIntention,

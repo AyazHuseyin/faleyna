@@ -6,6 +6,9 @@ import Layout from '../components/Layout';
 import fortuneService from '../services/fortuneService';
 import { RootStackParamList } from '../types/navigation';
 
+const PURPLE = '#5f3d9f';
+const YELLOW = '#e7a96a';
+
 export default function DreamDictionaryScreen() {
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
   const [query, setQuery] = useState('');
@@ -22,12 +25,17 @@ export default function DreamDictionaryScreen() {
     <View style={{ flex: 1 }}>
       <Layout showHeader showFooter>
         <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
-          <Text style={styles.title}>Ücretsiz Rüya Sembol Sözlüğü</Text>
+          <View style={styles.titleBox}>
+            <Text style={styles.title}>Rüya Sembol Sözlüğü</Text>
+            <View style={styles.titleLine} />
+            <Text style={styles.subtitle}>Gördüğün sembollerin anlamını ücretsiz ara ve keşfet.</Text>
+          </View>
+
           <TextInput
             value={query}
             onChangeText={setQuery}
             placeholder="Sembol ara... (örn. yılan, su, diş, altın)"
-            placeholderTextColor="rgba(255,255,255,0.45)"
+            placeholderTextColor="#8b7aa8"
             style={styles.searchInput}
           />
 
@@ -52,34 +60,48 @@ export default function DreamDictionaryScreen() {
 
 const styles = StyleSheet.create({
   container: { padding: 16, paddingBottom: 32 },
-  title: { fontSize: 20, fontWeight: '700', color: '#ebd38a', textAlign: 'center', marginBottom: 12 },
+  titleBox: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 16,
+    padding: 16,
+    marginBottom: 12,
+    borderWidth: 1,
+    borderColor: '#E7DBFA',
+    alignItems: 'center',
+    elevation: 2,
+  },
+  title: { fontSize: 20, fontWeight: '700', color: PURPLE, textAlign: 'center' },
+  titleLine: { width: 60, height: 3, backgroundColor: YELLOW, borderRadius: 2, marginVertical: 8 },
+  subtitle: { fontSize: 13, color: '#4c3b66', textAlign: 'center' },
   searchInput: {
-    backgroundColor: 'rgba(49, 11, 76, 0.9)',
+    backgroundColor: '#FFFFFF',
     borderRadius: 12,
     paddingHorizontal: 14,
-    paddingVertical: 11,
-    color: '#fff',
+    paddingVertical: 12,
+    color: '#2b1042',
     borderWidth: 1,
-    borderColor: 'rgba(235, 211, 138, 0.35)',
+    borderColor: '#D8C8F2',
     marginBottom: 12,
+    fontSize: 14,
   },
   ctaBanner: {
-    backgroundColor: '#e7a96a',
+    backgroundColor: YELLOW,
     borderRadius: 12,
-    paddingVertical: 12,
+    paddingVertical: 13,
     paddingHorizontal: 14,
     alignItems: 'center',
     marginBottom: 14,
   },
-  ctaText: { color: '#2b1042', fontWeight: '700', fontSize: 13 },
+  ctaText: { color: '#FFFFFF', fontWeight: '700', fontSize: 13 },
   card: {
-    backgroundColor: 'rgba(49, 11, 76, 0.85)',
+    backgroundColor: '#FFFFFF',
     borderRadius: 14,
-    padding: 14,
+    padding: 15,
     marginBottom: 10,
     borderWidth: 1,
-    borderColor: 'rgba(235, 211, 138, 0.25)',
+    borderColor: '#E7DBFA',
+    elevation: 1,
   },
-  cardTitle: { color: '#ebd38a', fontSize: 15, fontWeight: '700', marginBottom: 4 },
-  cardBody: { color: '#f3e8ff', fontSize: 13, lineHeight: 19 },
+  cardTitle: { color: PURPLE, fontSize: 15, fontWeight: '700', marginBottom: 4 },
+  cardBody: { color: '#3b2c52', fontSize: 13, lineHeight: 20 },
 });
