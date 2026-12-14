@@ -32,11 +32,25 @@ target 'faleyna' do
   post_install do |installer|
     rns_header = File.join(__dir__, '..', 'node_modules', 'react-native-screens', 'ios', 'RNSScreenStackHeaderConfig.mm')
     if File.exist?(rns_header)
+      File.chmod(0644, rns_header) rescue nil
       src = File.read(rns_header)
       patched = src
         .gsub('static constexpr auto DEFAULT_TITLE_FONT_SIZE = @17;', '#define DEFAULT_TITLE_FONT_SIZE @17')
         .gsub('static constexpr auto DEFAULT_TITLE_LARGE_FONT_SIZE = @34;', '#define DEFAULT_TITLE_LARGE_FONT_SIZE @34')
       File.write(rns_header, patched) if patched != src
+    end
+
+    # Patch fmt 11.0.2 base.h directly because it unconditionally redefines FMT_USE_CONSTEVAL to 1 under C++20
+    Dir.glob(File.join(installer.sandbox.root.to_s, '**', 'fmt', 'base.h')).each do |fmt_base|
+      next unless File.file?(fmt_base)
+      target_file = File.realpath(fmt_base) rescue fmt_base
+      File.chmod(0644, target_file) rescue nil
+      text = File.read(target_file)
+      patched_fmt = text.gsub(/^(\s*#\s*define\s+FMT_USE_CONSTEVAL\s+)1\b/, '\10')
+      if patched_fmt != text
+        File.write(target_file, patched_fmt)
+        Pod::UI.puts "Patched #{target_file} -> FMT_USE_CONSTEVAL=0 for Xcode 26"
+      end
     end
 
     # https://github.com/facebook/react-native/blob/main/packages/react-native/scripts/react_native_pods.rb#L197-L202
@@ -51,10 +65,16 @@ target 'faleyna' do
         cfg.build_settings['CODE_SIGNING_ALLOWED'] = 'NO'
         cfg.build_settings['CODE_SIGNING_REQUIRED'] = 'NO'
         cfg.build_settings['SWIFT_ENABLE_EXPLICIT_MODULES'] = 'NO'
+        cfg.build_settings['GCC_TREAT_WARNINGS_AS_ERRORS'] = 'NO'
+        cfg.build_settings['SWIFT_TREAT_WARNINGS_AS_ERRORS'] = 'NO'
 
         dep = cfg.build_settings['IPHONEOS_DEPLOYMENT_TARGET']
         if dep && dep.to_f > 0 && dep.to_f < 15.1
           cfg.build_settings['IPHONEOS_DEPLOYMENT_TARGET'] = '15.1'
+        end
+
+        if target.name == 'fmt'
+          cfg.build_settings['CLANG_CXX_LANGUAGE_STANDARD'] = 'c++17'
         end
 
         if ['fmt', 'RCT-Folly'].include?(target.name)

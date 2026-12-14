@@ -214,7 +214,10 @@ jobs:
         run: npm ci
 
       - name: CocoaPods kurulumu
-        run: pod install --project-directory=ios
+        run: |
+          set -euo pipefail
+          pod install --project-directory=ios
+          ! grep -Eq '^\s*#\s*define\s+FMT_USE_CONSTEVAL\s+1\b' ios/Pods/fmt/include/fmt/base.h
 
       - name: iOS Archive oluştur
         run: |
@@ -234,7 +237,7 @@ jobs:
           set -euo pipefail
           APP_DIR="$RUNNER_TEMP/faleyna.xcarchive/Products/Applications/faleyna.app"
           PLIST="$APP_DIR/Info.plist"
-          ICON_NAME="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIconName' "$PLIST")"
+          ICON_NAME="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIconName' "$PLIST" 2>/dev/null || /usr/libexec/PlistBuddy -c 'Print :CFBundleIcons:CFBundlePrimaryIcon:CFBundleIconName' "$PLIST")"
           SDK_NAME="$(/usr/libexec/PlistBuddy -c 'Print :DTSDKName' "$PLIST")"
           echo "Compiled CFBundleIconName=$ICON_NAME, DTSDKName=$SDK_NAME"
           test "$ICON_NAME" = "AppIcon"
