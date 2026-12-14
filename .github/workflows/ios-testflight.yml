@@ -15,14 +15,24 @@ on:
         type: boolean
         required: true
         default: true
+      runner:
+        description: 'GitHub macOS makine havuzu (arm64 doluysa macos-26-intel kullanın)'
+        type: choice
+        required: true
+        default: 'macos-26-intel'
+        options:
+          - 'macos-26-intel'
+          - 'macos-15-intel'
+          - 'macos-26'
+          - 'macos-15'
 
 permissions:
   contents: read
 
 jobs:
   archive-and-upload:
-    runs-on: macos-15
-    timeout-minutes: 60
+    runs-on: ${{ inputs.runner || 'macos-26-intel' }}
+    timeout-minutes: 90
     steps:
       - name: Xcode 26 SDK seç ve doğrula
         run: |
