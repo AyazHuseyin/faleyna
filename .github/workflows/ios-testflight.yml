@@ -57,18 +57,6 @@ jobs:
       - name: Depoyu al
         uses: actions/checkout@v4
 
-      - name: Node.js kur
-        uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-          cache: 'npm'
-
-      - name: Bağımlılıkları yükle
-        run: npm ci
-
-      - name: CocoaPods kurulumu
-        run: pod install --project-directory=ios
-
       - name: Apple Distribution sertifikası ve geçici keychain kur
         env:
           IOS_DIST_CERT_P12_BASE64: ${{ secrets.IOS_DIST_CERT_P12_BASE64 }}
@@ -88,13 +76,14 @@ jobs:
           security unlock-keychain -p "$KEYCHAIN_PASS" "$KEYCHAIN_PATH"
           security import "$RUNNER_TEMP/dist.p12" -P "$IOS_DIST_CERT_PASSWORD" -A -t cert -f pkcs12 -k "$KEYCHAIN_PATH"
           security set-key-partition-list -S apple-tool:,apple: -k "$KEYCHAIN_PASS" "$KEYCHAIN_PATH"
-          security list-keychain -d user -s "$KEYCHAIN_PATH"
+          security list-keychains -d user -s "$KEYCHAIN_PATH" $(security list-keychains -d user | tr -d '"')
 
       - name: App Store Provisioning Profile oluştur ve kur
         env:
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
           IOS_DIST_CERT_PASSWORD: ${{ secrets.IOS_DIST_CERT_PASSWORD }}
+          KEYCHAIN_PATH: ${{ env.KEYCHAIN_PATH }}
         run: |
           set -euo pipefail
           python3 - <<'PY'
@@ -148,8 +137,23 @@ jobs:
                   err_body = e.read().decode("utf-8", errors="replace")
                   raise RuntimeError(f"ASC {method} {path} -> HTTP {e.code}: {err_body}") from e
 
-          # 1) Extract serial number from dist.p12
-          pem = subprocess.check_output(["openssl", "pkcs12", "-in", p12_path, "-nokeys", "-passin", f"pass:{p12_pass}"])
+          # 1) Extract PEM certificate from imported keychain (or dist.p12 via LibreSSL / OpenSSL 3 -legacy)
+          keychain_path = os.environ.get("KEYCHAIN_PATH", "")
+          pem = None
+          for cmd in (
+              ["security", "find-certificate", "-c", "Apple Distribution", "-p", keychain_path],
+              ["/usr/bin/openssl", "pkcs12", "-in", p12_path, "-nokeys", "-passin", f"pass:{p12_pass}"],
+              ["openssl", "pkcs12", "-legacy", "-in", p12_path, "-nokeys", "-passin", f"pass:{p12_pass}"],
+          ):
+              try:
+                  out = subprocess.check_output(cmd, stderr=subprocess.DEVNULL)
+                  if b"BEGIN CERTIFICATE" in out:
+                      pem = out
+                      break
+              except Exception:
+                  pass
+          if not pem:
+              raise RuntimeError("Could not extract PEM certificate from keychain or dist.p12")
           serial_out = subprocess.check_output(["openssl", "x509", "-serial", "-noout"], input=pem).decode().strip()
           p12_serial = serial_out.split("=")[-1].lstrip("0").upper()
           print(f"Local Distribution Cert Serial: {p12_serial}")
@@ -199,6 +203,18 @@ jobs:
               f.write(profile_bytes)
           print(f"Installed App Store Provisioning Profile: {profile_name} ({uuid})")
           PY
+
+      - name: Node.js kur
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Bağımlılıkları yükle
+        run: npm ci
+
+      - name: CocoaPods kurulumu
+        run: pod install --project-directory=ios
 
       - name: iOS Archive oluştur
         run: |
