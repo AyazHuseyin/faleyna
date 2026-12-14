@@ -1,6 +1,7 @@
 // src/services/userService.ts
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import api from './api';
+import { zodiacSlugFromDate } from '../utils/zodiacFromDate';
 
 export interface BalanceWithVersions {
   balance: number;
@@ -32,13 +33,14 @@ export interface UserProfile {
   surname: string;
   email: string;
   birthDate?: string;
+  birthCity?: string;
   gender?: string;
   relationshipStatus?: string;
   jobStatus?: string;
   phone?: string;
 }
 
-type ProfileExtras = Pick<UserProfile, 'birthDate' | 'gender' | 'relationshipStatus' | 'jobStatus' | 'phone'>;
+type ProfileExtras = Pick<UserProfile, 'birthDate' | 'birthCity' | 'gender' | 'relationshipStatus' | 'jobStatus' | 'phone'>;
 
 const EXTRAS_KEY = 'faleyna.profile.extras.v1';
 
@@ -93,6 +95,7 @@ export const updateProfile = async (
     const next: ProfileExtras = {
       ...current,
       ...(profileData.birthDate !== undefined ? { birthDate: profileData.birthDate } : {}),
+      ...(profileData.birthCity !== undefined ? { birthCity: profileData.birthCity } : {}),
       ...(profileData.gender !== undefined ? { gender: profileData.gender } : {}),
       ...(profileData.relationshipStatus !== undefined ? { relationshipStatus: profileData.relationshipStatus } : {}),
       ...(profileData.jobStatus !== undefined ? { jobStatus: profileData.jobStatus } : {}),
@@ -105,8 +108,26 @@ export const updateProfile = async (
     if (display && display.trim()) {
       await api.patch('/profile', { displayName: display.trim().slice(0, 100) });
     }
+    if (next.birthDate) {
+      const slug = zodiacSlugFromDate(next.birthDate);
+      if (slug) {
+        api.put('/notifications/preferences', { sunSign: slug }).catch(() => {});
+      }
+    }
     return { success: true, message: 'Profil güncellendi.' };
   } catch {
     return { success: false, message: 'Güncelleme başarısız' };
   }
+};
+
+export const getNotificationPreferences = async (): Promise<{ proactiveEnabled: boolean; sunSign: string | null }> => {
+  const res = await api.get('/notifications/preferences');
+  return {
+    proactiveEnabled: res.data?.proactiveEnabled !== false,
+    sunSign: res.data?.sunSign ?? null,
+  };
+};
+
+export const updateNotificationPreferences = async (payload: { proactiveEnabled?: boolean; sunSign?: string | null }) => {
+  await api.put('/notifications/preferences', payload);
 };

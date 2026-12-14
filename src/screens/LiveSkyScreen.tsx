@@ -5,18 +5,23 @@ import {
   StyleSheet,
   ScrollView,
   TouchableOpacity,
-  Share,
+  Modal,
 } from 'react-native';
 import Svg, { Circle, Line, Text as SvgText, Defs, RadialGradient, Stop, Path } from 'react-native-svg';
 import ViewShot from 'react-native-view-shot';
 import { useNavigation } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import Layout from '../components/Layout';
+import SharePopup from '../components/SharePopup';
 import Loader from '../components/Loader';
 import fortuneService from '../services/fortuneService';
+import api from '../services/api';
+import { useIstanbulDay } from '../utils/istanbulDay';
 import { getProfile } from '../services/userService';
 import { zodiacNameFromSlug, zodiacSlugFromDate } from '../utils/zodiacFromDate';
 import { RootStackParamList } from '../types/navigation';
+import SkyExplorer from './SkyExplorer';
+import SkySourcesModal from '../components/SkySourcesModal';
 
 const PURPLE = '#5f3d9f';
 const YELLOW = '#e7a96a';
@@ -70,11 +75,17 @@ export default function LiveSkyScreen() {
   const shotRef = useRef<any>(null);
   const [sky, setSky] = useState<SkyData | null>(null);
   const [selectedPlanet, setSelectedPlanet] = useState<SkyPlanet | null>(null);
+  const istanbulDay = useIstanbulDay();
+  const [dailySignMessage, setDailySignMessage] = useState('');
   const [userSignTr, setUserSignTr] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const [exploring, setExploring] = useState(false);
+  const [showShare, setShowShare] = useState(false);
+  const [sourcesOpen, setSourcesOpen] = useState(false);
 
   useEffect(() => {
     let active = true;
+    setDailySignMessage('');
     Promise.all([
       fortuneService.getLiveSky().catch(() => null),
       getProfile().catch(() => null),
@@ -85,26 +96,20 @@ export default function LiveSkyScreen() {
         if (data?.planets?.length) setSelectedPlanet(data.planets[1] || data.planets[0]);
       }
       const slug = zodiacSlugFromDate(profile?.birthDate);
-      if (slug) setUserSignTr(zodiacNameFromSlug(slug));
+      if (slug) {
+        setUserSignTr(zodiacNameFromSlug(slug));
+        api.get('/daily/sky/interpretation', { params: { sign: slug, body: 'Sun' }, timeout: 25000 })
+          .then(response => { if (active) setDailySignMessage(response.data.message); })
+          .catch(() => { if (active) setDailySignMessage('Günlük yorum şu anda alınamadı. Daha sonra tekrar deneyebilirsin.'); });
+      }
       setLoading(false);
     });
     return () => {
       active = false;
     };
-  }, []);
+  }, [istanbulDay]);
 
-  const handleShare = async () => {
-    if (!sky) return;
-    try {
-      await Share.share({
-        message:
-          `🌙 Faleyna Canlı Gökyüzü (${sky.day})\n` +
-          `${sky.moonPhaseName} (%${sky.moonIllumination}) • Ay: ${sky.moonSign} • Güneş: ${sky.sunSign}\n` +
-          `❤️ Aşk: ${sky.scores.love}/10 • 💼 Kariyer: ${sky.scores.career}/10 • 🔮 Sezgi: ${sky.scores.intuition}/10\n` +
-          `${sky.summary}`,
-      });
-    } catch {}
-  };
+  const handleShare = () => { if (sky) setShowShare(true); };
 
   const renderEnergyBar = (label: string, val: number, color: string) => (
     <View style={styles.barWrap} key={label}>
@@ -126,6 +131,9 @@ export default function LiveSkyScreen() {
 
   return (
     <View style={{ flex: 1 }}>
+      <Modal visible={exploring} animationType="slide" onRequestClose={() => setExploring(false)}>
+        {exploring && <SkyExplorer onClose={() => setExploring(false)} />}
+      </Modal>
       <Layout showHeader showFooter>
         <ScrollView contentContainerStyle={styles.container}>
           <ViewShot ref={shotRef} options={{ format: 'png', quality: 0.9 }}>
@@ -138,6 +146,20 @@ export default function LiveSkyScreen() {
                 </TouchableOpacity>
               </View>
             </View>
+
+            <TouchableOpacity onPress={() => navigation.navigate('AstrologyCalendar')} style={styles.exploreButton}>
+              <Text style={styles.exploreIcon}>✦</Text>
+              <View style={styles.exploreCopy}><Text style={styles.exploreTitle}>Kişisel Astroloji Takvimi</Text><Text style={styles.exploreSubtitle}>Doğum haritana özel 7 günlük yorum</Text></View>
+              <Text style={styles.exploreArrow}>›</Text>
+            </TouchableOpacity>
+            <TouchableOpacity onPress={() => setExploring(true)} style={styles.exploreButton} accessibilityRole="button">
+              <Text style={styles.exploreIcon}>✦</Text>
+              <View style={styles.exploreCopy}>
+                <Text style={styles.exploreTitle}>Gökyüzünü 360° Keşfet</Text>
+                <Text style={styles.exploreSubtitle}>Telefonunu göğe çevir, evreni keşfet</Text>
+              </View>
+              <Text style={styles.exploreArrow}>›</Text>
+            </TouchableOpacity>
 
             {sky && (
               <>
@@ -245,7 +267,7 @@ export default function LiveSkyScreen() {
                   </Text>
                   {userSignTr ? (
                     <Text style={styles.cardBody}>
-                      Bugün Ay {sky.moonSign} burcunda ve Güneş {sky.sunSign} burcunda ilerlerken, {userSignTr} burcu olarak {sky.summary}
+                      {dailySignMessage || 'Günlük yorum hazırlanıyor…'}
                     </Text>
                   ) : (
                     <>
@@ -314,34 +336,38 @@ export default function LiveSkyScreen() {
               </>
             )}
           </ViewShot>
+          <TouchableOpacity style={styles.sourcesLinkWrap} onPress={() => setSourcesOpen(true)}>
+            <Text style={styles.sourcesLinkText}>Gökyüzü veri kaynakları ve lisanslar</Text>
+          </TouchableOpacity>
         </ScrollView>
       </Layout>
       <Loader visible={loading} />
+      <SkySourcesModal visible={sourcesOpen} onClose={() => setSourcesOpen(false)} />
+      <SharePopup visible={showShare} onClose={() => setShowShare(false)} title={`Canlı Gökyüzü · ${sky?.day || ''}`} text={sky ? `${sky.moonPhaseName} (%${sky.moonIllumination}) • Ay: ${sky.moonSign} • Güneş: ${sky.sunSign}\nAşk: ${sky.scores.love}/10 • Kariyer: ${sky.scores.career}/10 • Sezgi: ${sky.scores.intuition}/10\n\n${sky.summary}` : ''} />
     </View>
   );
 }
 
 const styles = StyleSheet.create({
+  exploreButton: { backgroundColor: '#38205f', borderColor: '#a989da', borderWidth: 1, borderRadius: 18, marginBottom: 16, paddingVertical: 15, paddingHorizontal: 16, flexDirection: 'row', alignItems: 'center', elevation: 4 },
+  exploreIcon: { color: '#ffd78e', fontSize: 28, marginRight: 12 },
+  exploreCopy: { flex: 1 },
+  exploreTitle: { color: '#fff9ed', fontSize: 16, fontWeight: '800' },
+  exploreSubtitle: { color: '#ded1ed', fontSize: 12, marginTop: 4 },
+  exploreArrow: { color: '#ffd78e', fontSize: 32, marginLeft: 8 },
   container: { padding: 14, paddingBottom: 32 },
-  titleBox: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 16,
-    paddingVertical: 12,
-    paddingHorizontal: 16,
-    marginBottom: 12,
-    borderWidth: 1,
-    borderColor: '#E7DBFA',
-    elevation: 2,
-  },
+  titleBox: { backgroundColor: '#FAEFE6', borderRadius: 8, padding: 10, marginBottom: 12, elevation: 1 },
   headerRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  screenTitle: { fontSize: 20, fontWeight: '700', color: PURPLE },
+  screenTitle: { flex: 1, fontSize: 18, fontWeight: 'bold', color: '#e7a96a', textAlign: 'center', marginLeft: 65 },
   shareBtn: {
-    backgroundColor: PURPLE,
-    paddingHorizontal: 14,
+    backgroundColor: '#F7DDC7',
+    borderColor: '#E7A96A',
+    borderWidth: 1,
+    paddingHorizontal: 12,
     paddingVertical: 7,
-    borderRadius: 12,
+    borderRadius: 8,
   },
-  shareBtnText: { color: '#fff', fontWeight: '700', fontSize: 13 },
+  shareBtnText: { color: '#85451E', fontWeight: '700', fontSize: 13 },
   wheelCard: { alignItems: 'center', marginBottom: 12 },
   moonBadge: {
     marginTop: 8,
@@ -402,4 +428,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   ctaText: { color: '#FFFFFF', fontWeight: '700', fontSize: 14 },
+  sourcesLinkWrap: { alignSelf: 'center', marginTop: 4, paddingVertical: 8, paddingHorizontal: 12 },
+  sourcesLinkText: { color: '#7b6b94', fontSize: 11.5, textDecorationLine: 'underline' },
 });

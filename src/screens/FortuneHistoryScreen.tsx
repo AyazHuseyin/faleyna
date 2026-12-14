@@ -5,6 +5,8 @@ import {
   Text,
   StyleSheet,
   FlatList,
+  ScrollView,
+  useWindowDimensions,
   ActivityIndicator,
   TouchableOpacity,
 } from 'react-native';
@@ -57,10 +59,14 @@ type ServerPendingResp =
 
 const TAB_COMPLETED = 'completed';
 const TAB_PENDING = 'pending';
+const FILTER_ROW_GAP = 6;
 
 export default function FortuneHistoryScreen() {
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
   const isFocused = useIsFocused();
+
+  const { fontScale } = useWindowDimensions();
+  const filterRowHeight = Math.ceil(20 * fontScale) + 12;
 
   // filtre
   const [fortuneTypes, setFortuneTypes] = useState<string[]>([]);
@@ -378,24 +384,30 @@ export default function FortuneHistoryScreen() {
   function renderFilterButtons() {
     return (
       <View style={styles.filterWrapper}>
-        {fortuneTypes.map(type => (
-          <TouchableOpacity
-            key={type}
-            activeOpacity={0.7}
-            style={[styles.filterButton, selectedType === type && styles.filterButtonActive]}
-            onPress={() => {
-              if (type !== selectedType) {
-                setSelectedType(type);
-                reloadCompleted(type);
-                reloadPending(type);
-              }
-            }}
-          >
-            <Text style={[styles.filterText, selectedType === type && styles.filterTextActive]}>
-              {type}
-            </Text>
-          </TouchableOpacity>
-        ))}
+        <ScrollView
+          style={{ flexGrow: 0, maxHeight: 3 * filterRowHeight + 2 * FILTER_ROW_GAP }}
+          contentContainerStyle={styles.filterRows}
+          alwaysBounceVertical={false}
+        >
+          {fortuneTypes.map(type => (
+            <TouchableOpacity
+              key={type}
+              activeOpacity={0.7}
+              style={[styles.filterButton, { height: filterRowHeight }, selectedType === type && styles.filterButtonActive]}
+              onPress={() => {
+                if (type !== selectedType) {
+                  setSelectedType(type);
+                  reloadCompleted(type);
+                  reloadPending(type);
+                }
+              }}
+            >
+              <Text numberOfLines={1} style={[styles.filterText, selectedType === type && styles.filterTextActive]}>
+                {type}
+              </Text>
+            </TouchableOpacity>
+          ))}
+        </ScrollView>
       </View>
     );
   }
@@ -484,12 +496,13 @@ const styles = StyleSheet.create({
 
   filterWrapper: {
     backgroundColor: '#FAEFE6', borderRadius: 12, paddingHorizontal: 10, paddingVertical: 10,
-    flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'flex-start',
     marginBottom: 10, elevation: 1,
   },
+  filterRows: {
+    flexDirection: 'row', flexWrap: 'wrap', rowGap: FILTER_ROW_GAP, columnGap: 3,
+  },
   filterButton: {
-    paddingVertical: 6, paddingHorizontal: 12, borderRadius: 8, backgroundColor: '#fff',
-    marginRight: 3, marginBottom: 6,
+    justifyContent: 'center', maxWidth: '100%', paddingHorizontal: 12, borderRadius: 8, backgroundColor: '#fff',
   },
   filterButtonActive: { backgroundColor: '#e7a96a' },
   filterText: { fontSize: 14, color: '#5f3d9f' },

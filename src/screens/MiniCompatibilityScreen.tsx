@@ -1,5 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, ScrollView } from 'react-native';
+import SharePopup from '../components/SharePopup';
+import StoryCardModal from '../components/StoryCardModal';
 import { useNavigation } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import Layout from '../components/Layout';
@@ -35,6 +37,10 @@ export default function MiniCompatibilityScreen() {
   const [hasProfileSign, setHasProfileSign] = useState(false);
   const [loading, setLoading] = useState(false);
   const [res, setRes] = useState<{ score: number; summary: string } | null>(null);
+  const [showShare, setShowShare] = useState(false);
+  const [showStory, setShowStory] = useState(false);
+
+  const [resultSigns, setResultSigns] = useState({ a: '', b: '' });
 
   useEffect(() => {
     getProfile()
@@ -52,6 +58,7 @@ export default function MiniCompatibilityScreen() {
     setLoading(true);
     try {
       const data = await fortuneService.getMiniCompatibility(signA, signB);
+      setResultSigns({ a: SIGNS.find(s => s.value === signA)?.label ?? signA, b: SIGNS.find(s => s.value === signB)?.label ?? signB });
       setRes(data);
     } catch {} finally {
       setLoading(false);
@@ -64,7 +71,7 @@ export default function MiniCompatibilityScreen() {
         <ScrollView contentContainerStyle={styles.container}>
           <View style={styles.titleBox}>
             <Text style={styles.title}>Günlük Mini Burç Uyumu</Text>
-            <View style={styles.titleLine} />
+
             <Text style={styles.subtitle}>
               İki burcu seçerek bugünkü ücretsiz uyum skorunu ve enerjinizi gör.
             </Text>
@@ -94,6 +101,15 @@ export default function MiniCompatibilityScreen() {
                 <Text style={styles.score}>%{res.score} Günlük Uyum</Text>
                 <Text style={styles.summary}>{res.summary}</Text>
 
+                <View style={styles.shareRow}>
+                  <TouchableOpacity style={[styles.btn, styles.storyBtn]} onPress={() => setShowStory(true)}>
+                    <Text style={styles.btnText}>Story Kartı (9:16)</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity style={[styles.btn, styles.shareMiniBtn]} onPress={() => setShowShare(true)}>
+                    <Text style={styles.btnText}>Paylaş</Text>
+                  </TouchableOpacity>
+                </View>
+
                 <TouchableOpacity
                   style={styles.ctaBtn}
                   onPress={() => navigation.navigate('Commentator', { fortuneName: 'Aşk Uyumu' })}
@@ -106,24 +122,30 @@ export default function MiniCompatibilityScreen() {
         </ScrollView>
       </Layout>
       <Loader visible={loading} />
+      <SharePopup visible={showShare} onClose={() => setShowShare(false)} title={`${resultSigns.a} ve ${resultSigns.b} · Günlük Uyum`} text={res ? `%${res.score} Günlük Uyum\n\n${res.summary}` : ''} />
+      <StoryCardModal
+        visible={showStory}
+        onClose={() => setShowStory(false)}
+        data={
+          res
+            ? {
+                variant: 'compat',
+                signA: resultSigns.a,
+                signB: resultSigns.b,
+                score: res.score,
+                summary: res.summary,
+              }
+            : null
+        }
+      />
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   container: { padding: 16, paddingBottom: 32 },
-  titleBox: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 16,
-    padding: 16,
-    marginBottom: 12,
-    borderWidth: 1,
-    borderColor: '#E7DBFA',
-    alignItems: 'center',
-    elevation: 2,
-  },
-  title: { fontSize: 20, fontWeight: '700', color: PURPLE, textAlign: 'center' },
-  titleLine: { width: 60, height: 3, backgroundColor: YELLOW, borderRadius: 2, marginVertical: 8 },
+  titleBox: { marginBottom: 12 },
+  title: { fontSize: 18, fontWeight: 'bold', color: '#e7a96a', marginBottom: 12, backgroundColor: '#FAEFE6', padding: 10, textAlign: 'center', borderRadius: 8, elevation: 1 },
   subtitle: { fontSize: 13, color: '#4c3b66', textAlign: 'center' },
   card: {
     backgroundColor: '#FFFFFF',
@@ -155,6 +177,9 @@ const styles = StyleSheet.create({
   },
   score: { color: PURPLE, fontSize: 20, fontWeight: '700', textAlign: 'center', marginBottom: 8 },
   summary: { color: '#3b2c52', fontSize: 13, lineHeight: 20, textAlign: 'center' },
+  shareRow: { flexDirection: 'row', gap: 10 },
+  storyBtn: { flex: 1.4, backgroundColor: '#482882' },
+  shareMiniBtn: { flex: 1 },
   ctaBtn: { marginTop: 12, backgroundColor: YELLOW, borderRadius: 10, paddingVertical: 12, alignItems: 'center' },
   ctaText: { color: '#FFFFFF', fontWeight: '700', fontSize: 13 },
 });

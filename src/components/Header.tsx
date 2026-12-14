@@ -47,8 +47,17 @@ const semverCompare = (a: string, b: string) => {
   return a3 - b3;
 };
 
-export default function Header() {
+type HeaderProps = {
+  onInterceptNavigate?: (proceed: () => void) => void;
+};
+
+export default function Header({ onInterceptNavigate }: HeaderProps) {
   const navigation = useNavigation<NavigationProp>();
+  const navigateTo = (screen: 'Balance' | 'Profile') => {
+    const run = () => navigation.navigate(screen);
+    if (onInterceptNavigate) onInterceptNavigate(run);
+    else run();
+  };
   const [balance, setBalance] = useState<number>(0);
   const [forceUpdateVisible, setForceUpdateVisible] = useState<boolean>(false);
 
@@ -144,7 +153,7 @@ export default function Header() {
 
         {/* Sol: Balance */}
         <Pressable
-          onPress={() => navigation.navigate('Balance')}
+          onPress={() => navigateTo('Balance')}
           style={({ pressed }) => [styles.leftSection, pressed && { opacity: 0.6 }]}
           hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
         >
@@ -161,7 +170,7 @@ export default function Header() {
 
         {/* Sağ: Profil */}
         <Pressable
-          onPress={() => navigation.navigate('Profile')}
+          onPress={() => navigateTo('Profile')}
           style={({ pressed }) => [styles.rightSection, pressed && { opacity: 0.6 }]}
           hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
         >

@@ -140,8 +140,8 @@ export default function CoffeeUploadScreen() {
 
   const handleSubmit = async () => {
     const uploadedCount = images.filter(Boolean).length;
-    if (uploadedCount < 3) {
-      setAlertMessage('Lütfen en az 3 fotoğraf yükleyin.');
+    if (uploadedCount < (isPalm ? 1 : 3)) {
+      setAlertMessage(isPalm ? 'Lütfen avuç içi fotoğrafını yükle.' : 'Lütfen en az 3 fotoğraf yükleyin.');
       setAlertVisible(true);
       return;
     }
@@ -168,7 +168,7 @@ export default function CoffeeUploadScreen() {
         resetForm();
       }
 
-      setAlertMessage(success ? message || 'İşlem başarılı.' : message || 'İşlem başarısız.');
+      setAlertMessage(success ? (isPalm ? 'El falın alındı. Yorumun en erken 5 dakika sonra hazır olacak.' : message || 'İşlem başarılı.') : message || 'İşlem başarısız.');
     } catch (err: any) {
       // Silentlog('[CoffeeUpload] error:', err);
       setAlertMessage(extractErrorMessage(err));
@@ -186,13 +186,13 @@ export default function CoffeeUploadScreen() {
     <View style={{ flex: 1 }}>
       <Layout showHeader showFooter>
         <ScrollView contentContainerStyle={styles.container}>
-          <Text style={styles.title}>{isPalm ? 'Avuç İçi Fotoğraflarını Yükle' : 'Kahve Fotoğraflarını Yükle'}</Text>
+          <Text style={styles.title}>{isPalm ? 'Avuç İçi Fotoğrafını Yükle' : 'Kahve Fotoğraflarını Yükle'}</Text>
           <Text style={styles.subTitle}>
             {advisorName} için {isFreeToday ? 'Ücretsiz' : `${advisorPrice} ametist taşı`} harcanacak
           </Text>
 
           <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.slider}>
-            {images.map((img, idx) => (
+            {(isPalm ? images.slice(0, 1) : images).map((img, idx) => (
               <View key={idx} style={styles.imageBox}>
                 <View style={styles.imageViewport}>
                   {img?.uri ? (

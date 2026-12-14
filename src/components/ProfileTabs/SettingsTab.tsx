@@ -6,12 +6,15 @@ import {
   Pressable,
   ScrollView,
   Platform,
+  Switch,
 } from 'react-native';
 import { CommonActions, useNavigation } from '@react-navigation/native';
 import { logout, deleteAccount } from '../../services/authService';
+import { getNotificationPreferences, updateNotificationPreferences } from '../../services/userService';
 import { removeToken, removeRefreshToken } from '../../utils/storage';
 import SweetAlert from '../SweetAlert';
 import CustomConfirmModal from '../CustomConfirmModal';
+import SkySourcesModal from '../SkySourcesModal';
 
 import {
   getNotificationPermissionStatus,
@@ -31,12 +34,15 @@ export default function SettingsTab({ setLoading }: SettingsTabProps) {
   const [alertMessage, setAlertMessage] = useState('');
   const [confirmVisible, setConfirmVisible] = useState(false);
   const [confirmType, setConfirmType] = useState<ConfirmType>(null);
+  const [sourcesOpen, setSourcesOpen] = useState(false);
   const navigation = useNavigation();
 
   // Bildirim durumu
   const [notifAuthorized, setNotifAuthorized] = useState(false);
   const [needsSettings, setNeedsSettings] = useState(false); // sadece kullanıcı reddettiyse true yapılır
   const [busy, setBusy] = useState(false);
+  const [proactiveEnabled, setProactiveEnabled] = useState(true);
+  const [proactiveBusy, setProactiveBusy] = useState(false);
 
   // İlk yüklemede mevcut durumu oku
   useEffect(() => {
@@ -49,8 +55,25 @@ export default function SettingsTab({ setLoading }: SettingsTabProps) {
         setNotifAuthorized(false);
         setNeedsSettings(false);
       }
+      try {
+        const pref = await getNotificationPreferences();
+        setProactiveEnabled(pref.proactiveEnabled);
+      } catch {}
     })();
   }, []);
+
+  const onToggleProactive = async (next: boolean) => {
+    if (proactiveBusy) return;
+    setProactiveBusy(true);
+    setProactiveEnabled(next);
+    try {
+      await updateNotificationPreferences({ proactiveEnabled: next });
+    } catch {
+      setProactiveEnabled(!next);
+    } finally {
+      setProactiveBusy(false);
+    }
+  };
 
   const handleLogout = () => {
     setConfirmType('logout');
@@ -184,6 +207,25 @@ export default function SettingsTab({ setLoading }: SettingsTabProps) {
         </View>
       )}
 
+      <View style={styles.card}>
+        <View style={styles.iconWrap}>
+          <Text style={styles.iconText}>🌙</Text>
+        </View>
+        <View style={{ flex: 1 }}>
+          <Text style={styles.cardTitle}>Seri & Gökyüzü Hatırlatıcıları</Text>
+          <Text style={styles.cardSubtitle}>
+            Seri kurtarma ve Dolunay / Yeniay / Retro dönemlerinde nazik hatırlatma al.
+          </Text>
+        </View>
+        <Switch
+          value={proactiveEnabled}
+          onValueChange={onToggleProactive}
+          disabled={proactiveBusy}
+          trackColor={{ false: '#d3c8e6', true: '#8b68c9' }}
+          thumbColor={proactiveEnabled ? '#5f3d9f' : '#f4f3f4'}
+        />
+      </View>
+
       <View style={styles.divider} />
 
       <Pressable style={styles.button} onPress={handleLogout}>
@@ -200,6 +242,14 @@ export default function SettingsTab({ setLoading }: SettingsTabProps) {
       <Text style={styles.placeholder}>
         Çok yakında bu alandan dil seçimi yapabileceksiniz.
       </Text>
+
+      <View style={styles.divider} />
+
+      <Pressable style={styles.sourcesRow} onPress={() => setSourcesOpen(true)}>
+        <Text style={styles.sourcesLink}>Gökyüzü veri kaynakları ve lisanslar</Text>
+      </Pressable>
+
+      <SkySourcesModal visible={sourcesOpen} onClose={() => setSourcesOpen(false)} />
 
       <SweetAlert
         visible={alertVisible}
@@ -328,5 +378,14 @@ cardSubtitle: {
   color: '#666',
   marginTop: 4,
 },
-
+  sourcesRow: {
+    alignSelf: 'center',
+    paddingVertical: 8,
+    paddingHorizontal: 12,
+  },
+  sourcesLink: {
+    fontSize: 12.5,
+    color: '#6f5c8f',
+    textDecorationLine: 'underline',
+  },
 });

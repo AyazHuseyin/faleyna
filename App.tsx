@@ -33,6 +33,7 @@ import {
   REVENUECAT_ANDROID_KEY,
   REVENUECAT_IOS_KEY,
   STORE_URL_ANDROID,
+  STORE_URL_IOS,
 } from './src/configs/env';
 
 import AuthGate from './src/screens/AuthGate';
@@ -60,6 +61,7 @@ import BalanceScreen from './src/screens/BalanceScreen';
 import CompatibilityScreen from './src/screens/CompatibilityScreen';
 import NumerologyScreen from './src/screens/NumerologyScreen';
 import LiveSkyScreen from './src/screens/LiveSkyScreen';
+import AstrologyCalendarScreen from './src/screens/AstrologyCalendarScreen';
 import RisingCalcScreen from './src/screens/RisingCalcScreen';
 import DreamDictionaryScreen from './src/screens/DreamDictionaryScreen';
 import PendulumScreen from './src/screens/PendulumScreen';
@@ -113,7 +115,7 @@ function parseReadingDeepLink(url?: string | null): string | null {
 }
 
 function openStoreUrl(url?: string) {
-  const target = url || STORE_URL_ANDROID;
+  const target = url || (Platform.OS === 'ios' ? STORE_URL_IOS : STORE_URL_ANDROID);
   if (Platform.OS === 'android') {
     const match = /[?&]id=([^&]+)/.exec(target);
     if (match) {
@@ -218,12 +220,31 @@ function App() {
       }, 450);
     };
 
+    const handleUrl = async (url: string | null | undefined) => {
+      if (url?.startsWith('faleyna://reading/calendar')) {
+        if (!(await getToken())) return;
+        setTimeout(() => { if (navigationRef.isReady()) navigationRef.navigate('AstrologyCalendar'); }, 450);
+        return;
+      }
+      if (url?.startsWith('faleyna://reading/sky')) {
+        if (!(await getToken())) return;
+        setTimeout(() => { if (navigationRef.isReady()) navigationRef.navigate('LiveSky'); }, 450);
+        return;
+      }
+      if (url?.startsWith('faleyna://reading/home')) {
+        if (!(await getToken())) return;
+        setTimeout(() => { if (navigationRef.isReady()) navigationRef.navigate('Home'); }, 450);
+        return;
+      }
+      await navigateToReading(parseReadingDeepLink(url));
+    };
+
     Linking.getInitialURL()
-      .then((url) => navigateToReading(parseReadingDeepLink(url)))
+      .then((url) => handleUrl(url))
       .catch(() => {});
 
     const urlSub = Linking.addEventListener('url', (event) => {
-      navigateToReading(parseReadingDeepLink(event?.url));
+      void handleUrl(event?.url);
     });
     return () => urlSub.remove();
   }, []);
@@ -316,6 +337,7 @@ function App() {
                 <Stack.Screen name="LunarAstro" component={StarMap} />
                 <Stack.Screen name="KarmicAstro" component={StarMap} />
                 <Stack.Screen name="LiveSky" component={LiveSkyScreen} />
+                <Stack.Screen name="AstrologyCalendar" component={AstrologyCalendarScreen} />
                 <Stack.Screen name="RisingCalc" component={RisingCalcScreen} />
                 <Stack.Screen name="DreamDictionary" component={DreamDictionaryScreen} />
                 <Stack.Screen name="Pendulum" component={PendulumScreen} />

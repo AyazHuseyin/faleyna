@@ -99,7 +99,7 @@ export const KIND_META: Record<
     name: 'Katina Aşk Falı',
     iconUrl: 'katina.png',
     route: 'KatinaSelection',
-    description: 'Katina aşk destesinden seçeceğin 3 kartla kalbinin yolunu gör.',
+    description: '1 kartla başla, dilersen 3 veya 7 kart seçerek yorumunu derinleştir.',
   },
   iskambil: {
     name: 'İskambil Falı',

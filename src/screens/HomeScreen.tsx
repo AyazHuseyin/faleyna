@@ -43,6 +43,7 @@ import { useInterstitialCooldown, useRewardedCooldown, useAdButton } from '../ho
 
 // Paylaş
 import SharePopup from '../components/SharePopup';
+import StoryCardModal from '../components/StoryCardModal';
 
 const bannerImage = require('../assets/images/alert-background.webp');
 const appLogo = require('../assets/images/logo2.webp');
@@ -129,6 +130,7 @@ export default function HomeScreen() {
   // SharePopup state
   const [shareVisible, setShareVisible] = useState(false);
   const [sharePayload, setSharePayload] = useState<{ title?: string; text: string; motto?: string } | undefined>(undefined);
+  const [dailyStoryOpen, setDailyStoryOpen] = useState(false);
 
   // Burç overlay
   const [selectedSign, setSelectedSign] = useState<string | null>(null);
@@ -390,18 +392,27 @@ export default function HomeScreen() {
     fortuneService.getDailyCheckinStatus().then(setCheckin).catch(() => {});
   }, [fetchFortuneTypes]));
 
+  const [weekOpen, setWeekOpen] = useState(false);
+  const [weekError, setWeekError] = useState(false);
+  const claiming = useRef(false);
+  const weekDay = checkin?.claimedToday
+    ? ((checkin.streak - 1) % 7) + 1
+    : ((checkin?.streak ?? 0) % 7) + 1;
+
   const onClaimCheckin = async () => {
-    if (!checkin || checkin.claimedToday) return;
+    if (claiming.current) return;
+    claiming.current = true;
     setLoading(true);
     try {
       const res = await fortuneService.claimDailyCheckin();
-      if (res?.claimed) {
-        setCheckin({ claimedToday: true, streak: res.streak, nextReward: res.streak % 7 === 6 ? 10 : 2 });
-        setIntentionText(`Tebrikler! ${res.streak}. gün serisi ile +${res.reward} Ametist hesabına eklendi.`);
-        setIntentionOpen(true);
-      }
-    } catch {} finally {
+      setCheckin({ claimedToday: true, streak: res.streak, nextReward: res.streak % 7 === 6 ? 10 : 2 });
+      setWeekError(false);
+    } catch {
+      setWeekError(true);
+    } finally {
+      claiming.current = false;
       setLoading(false);
+      setWeekOpen(true);
     }
   };
 
@@ -764,7 +775,7 @@ export default function HomeScreen() {
             <View style={styles.intentCardContainerModern}>
               <TouchableOpacity
                 onPress={onClaimCheckin}
-                activeOpacity={checkin.claimedToday ? 1 : 0.9}
+                activeOpacity={0.9}
                 style={styles.intentCardModern}
               >
                 <View style={styles.intentBadgeModern}>
@@ -772,7 +783,7 @@ export default function HomeScreen() {
                 </View>
                 <View style={styles.intentContentModern}>
                   <Text style={styles.intentTitleModern}>
-                    Günlük Seri {checkin.streak > 0 ? `(${checkin.streak}. Gün)` : ''}
+                    Günlük Seri ({weekDay}. Gün)
                   </Text>
                   <Text style={styles.intentSubtitleModern}>
                     {checkin.claimedToday
@@ -804,19 +815,23 @@ export default function HomeScreen() {
           {/* Keşfet & Günlük Araçlar */}
           <View style={styles.toolsGrid}>
             <TouchableOpacity style={styles.toolTile} onPress={() => navigation.navigate('RisingCalc')}>
-              <Text style={styles.toolTileTitle}>⬆️ Yükselen Hesapla</Text>
+              <Image source={require('../assets/images/tool-rising.png')} style={styles.toolIcon} />
+              <Text style={styles.toolTileTitle}>Yükselen Hesapla</Text>
               <Text style={styles.toolTileSub}>Ücretsiz Güneş & Ay</Text>
             </TouchableOpacity>
             <TouchableOpacity style={styles.toolTile} onPress={() => navigation.navigate('DreamDictionary')}>
-              <Text style={styles.toolTileTitle}>📖 Rüya Sözlüğü</Text>
+              <Image source={require('../assets/images/tool-dream.png')} style={styles.toolIcon} />
+              <Text style={styles.toolTileTitle}>Rüya Sözlüğü</Text>
               <Text style={styles.toolTileSub}>Sembolleri Ara</Text>
             </TouchableOpacity>
             <TouchableOpacity style={styles.toolTile} onPress={() => navigation.navigate('Pendulum')}>
-              <Text style={styles.toolTileTitle}>🔮 Evet / Hayır</Text>
+              <Image source={require('../assets/images/tool-pendulum.png')} style={styles.toolIcon} />
+              <Text style={styles.toolTileTitle}>Evet / Hayır</Text>
               <Text style={styles.toolTileSub}>Sarkacı Salla</Text>
             </TouchableOpacity>
             <TouchableOpacity style={styles.toolTile} onPress={() => navigation.navigate('MiniCompatibility')}>
-              <Text style={styles.toolTileTitle}>💞 Mini Uyum</Text>
+              <Image source={require('../assets/images/tool-compatibility.png')} style={styles.toolIcon} />
+              <Text style={styles.toolTileTitle}>Mini Uyum</Text>
               <Text style={styles.toolTileSub}>Günlük Burç Uyumu</Text>
             </TouchableOpacity>
           </View>
@@ -826,6 +841,33 @@ export default function HomeScreen() {
       </Layout>
 
       {/* ==== OVERLAYS ==== */}
+
+      <Overlay visible={weekOpen} onBackgroundPress={() => setWeekOpen(false)} variant="plain" customStyle={styles.weekCard}>
+        <Text style={styles.weekTitle}>{weekError ? 'Ödül kontrol edilemedi' : 'Günlük seri ödülün alındı'}</Text>
+        {weekError ? <Text style={styles.weekNote}>Bağlantını kontrol edip tekrar deneyebilirsin.</Text> : (
+          <>
+            <Text style={styles.weekNote}>Bugünün ödülü: {weekDay === 7 ? 10 : 2} Ametist</Text>
+            <View style={styles.weekRow}>
+              {[1, 2, 3, 4, 5, 6, 7].map(day => {
+                const taken = day <= weekDay;
+                const reward = day === 7 ? 10 : 2;
+                return (
+                  <View key={day} accessible accessibilityLabel={`${day}. gün, ${reward} Ametist, ${taken ? 'alındı' : 'bekliyor'}`}
+                    style={[styles.weekCell, taken && styles.weekTaken, day === weekDay && styles.weekToday]}>
+                    <Text style={styles.weekLabel}>{day}. gün</Text>
+                    <Text style={[styles.weekValue, taken && styles.weekMuted]}>{taken ? '✓' : '◇'}</Text>
+                    <Text style={styles.weekLabel}>+{reward}</Text>
+                  </View>
+                );
+              })}
+            </View>
+            <Text style={styles.weekNote}>{weekDay === 7 ? 'Haftayı tamamladın! Yarın yeniden 1. günden başlayacaksın.' : 'Her gün uğra, 7. gün 10 Ametist kazan.'}</Text>
+          </>
+        )}
+        <TouchableOpacity accessibilityRole="button" style={styles.weekButton} onPress={() => setWeekOpen(false)}>
+          <Text style={styles.weekButtonText}>Tamam</Text>
+        </TouchableOpacity>
+      </Overlay>
 
       {/* Burç Overlay – background.png */}
       <Overlay
@@ -900,11 +942,11 @@ export default function HomeScreen() {
         visible={intentionOpen}
         onBackgroundPress={() => setIntentionOpen(false)}
         variant="plain"
-        customStyle={{ minHeight: '25%', maxHeight: '50%' }}
+        customStyle={styles.intentionCard}
       >
-        <ImageBackground source={modalBackground} style={[styles.bgCardFull]} imageStyle={styles.bgCardFullImage}>
+        <ImageBackground source={modalBackground} style={styles.intentionCardBackground} imageStyle={styles.bgCardFullImage}>
           <ScrollView
-            style={styles.bodyScroll}
+            style={styles.intentionScroll}
             contentContainerStyle={styles.bodyScrollContent}
             showsVerticalScrollIndicator={true}
             nestedScrollEnabled={true}
@@ -968,10 +1010,10 @@ export default function HomeScreen() {
         visible={dailyCardOpen}
         onBackgroundPress={() => setDailyCardOpen(false)}
         variant="plain"
-        customStyle={{ minHeight: '40%', maxHeight: '65%' }}
+        customStyle={styles.intentionCard}
       >
         {dailyCardError ? (
-          <View style={[styles.bgCardFull, { padding: 20, backgroundColor: '#fff', borderRadius: 22 }]}>
+          <View style={[styles.intentionCardBackground, { padding: 20, backgroundColor: '#fff', borderRadius: 22 }]}>
             <Text style={styles.modalTitle}>Uyarı</Text>
             <Text style={styles.modalText}>{dailyCardError}</Text>
             <View style={[styles.modalBtnRow, { marginTop: 12 }]}>
@@ -981,9 +1023,9 @@ export default function HomeScreen() {
             </View>
           </View>
         ) : (
-          <ImageBackground source={modalBackground} style={[styles.bgCardFull]} imageStyle={styles.bgCardFullImage}>
+          <ImageBackground source={modalBackground} style={styles.intentionCardBackground} imageStyle={styles.bgCardFullImage}>
             <ScrollView
-              style={styles.bodyScroll}
+              style={styles.intentionScroll}
               contentContainerStyle={styles.bodyScrollContent}
               showsVerticalScrollIndicator={true}
             >
@@ -1006,7 +1048,10 @@ export default function HomeScreen() {
             </ScrollView>
 
             <View style={styles.modalBtnRow}>
-              <TouchableOpacity onPress={openShareForDailyCard} style={styles.btnPrimary}>
+              <TouchableOpacity onPress={() => setDailyStoryOpen(true)} style={styles.btnPrimary}>
+                <Text style={styles.btnPrimaryText}>Story Kartı</Text>
+              </TouchableOpacity>
+              <TouchableOpacity onPress={openShareForDailyCard} style={[styles.btnPrimary, { backgroundColor: YELLOW }]}>
                 <Text style={styles.btnPrimaryText}>Paylaş</Text>
               </TouchableOpacity>
               <TouchableOpacity onPress={() => setDailyCardOpen(false)} style={styles.btnSecondary}>
@@ -1024,6 +1069,20 @@ export default function HomeScreen() {
         payload={sharePayload}
         backgroundAsset={modalBackground}
       />
+      <StoryCardModal
+        visible={dailyStoryOpen}
+        onClose={() => setDailyStoryOpen(false)}
+        data={
+          dailyCard
+            ? {
+                variant: 'dailycard',
+                title: dailyCard.title || 'Bugünün Mesajı',
+                motto: dailyCard.motto,
+                message: dailyCard.message,
+              }
+            : null
+        }
+      />
 
       {loading && <Loader visible={true} />}
     </View>
@@ -1031,6 +1090,21 @@ export default function HomeScreen() {
 }
 
 const styles = StyleSheet.create({
+  intentionCard: { minHeight: 200, maxHeight: '100%' },
+  intentionCardBackground: { paddingTop: 14, paddingBottom: 12, paddingHorizontal: 14, flexShrink: 1 },
+  intentionScroll: { flexGrow: 0, flexShrink: 1 },
+  weekCard: { backgroundColor: '#fff', padding: 14, borderRadius: 20 },
+  weekTitle: { color: '#392650', fontSize: 19, fontWeight: '700', textAlign: 'center' },
+  weekNote: { color: '#51465c', textAlign: 'center', marginVertical: 10 },
+  weekRow: { flexDirection: 'row', gap: 3 },
+  weekCell: { flex: 1, alignItems: 'center', paddingVertical: 8, backgroundColor: '#f2eafa', borderRadius: 8, borderWidth: 1, borderColor: 'transparent' },
+  weekTaken: { backgroundColor: '#eeeef0' },
+  weekToday: { borderColor: PURPLE },
+  weekLabel: { fontSize: 11, color: '#48414e', textAlign: 'center' },
+  weekValue: { fontSize: 19, color: PURPLE, fontWeight: '700' },
+  weekMuted: { color: '#66636b' },
+  weekButton: { alignSelf: 'center', paddingHorizontal: 28, paddingVertical: 11, borderRadius: 16, backgroundColor: PURPLE },
+  weekButtonText: { color: '#fff', fontWeight: '700' },
   // Story
   storySectionBackground: { backgroundColor: '#FAEFE6', marginVertical: 12, elevation: 1 },
   storyContainer: { paddingHorizontal: 12, paddingTop: 12, paddingBottom: 8 },
@@ -1196,14 +1270,20 @@ const styles = StyleSheet.create({
   },
   toolTile: {
     width: '48%',
-    backgroundColor: 'rgba(255,255,255,0.92)',
-    borderRadius: 14,
-    padding: 12,
-    borderWidth: 1,
-    borderColor: '#E7DBFA',
+    backgroundColor: '#FAEFE6',
+    borderRadius: 22,
+    padding: 14,
+    minHeight: 144,
+    alignItems: 'center',
+    justifyContent: 'center',
+    shadowColor: '#000',
+    shadowOpacity: 0.12,
+    shadowRadius: 10,
+    elevation: 4,
   },
-  toolTileTitle: { fontSize: 13, fontWeight: '700', color: PURPLE, marginBottom: 2 },
-  toolTileSub: { fontSize: 11, color: '#6b5b82' },
+  toolIcon: { width: 42, height: 42, borderRadius: 12, marginBottom: 8, backgroundColor: '#5f3d9f' },
+  toolTileTitle: { fontSize: 15, fontWeight: '700', color: '#333333', textAlign: 'center' },
+  toolTileSub: { fontSize: 12, color: '#777777', marginTop: 4, textAlign: 'center' },
   horoscopeTabRow: { flexDirection: 'row', justifyContent: 'center', gap: 8, marginBottom: 8 },
   horoscopeTabBtn: {
     paddingHorizontal: 14,

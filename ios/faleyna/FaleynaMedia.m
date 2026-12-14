@@ -1,5 +1,6 @@
 #import <AVFoundation/AVFoundation.h>
 #import <Foundation/Foundation.h>
+#import <Photos/Photos.h>
 #import <PhotosUI/PhotosUI.h>
 #import <UIKit/UIKit.h>
 #import <React/RCTBridgeModule.h>
@@ -214,6 +215,52 @@ RCT_EXPORT_METHOD(captureJpeg:(RCTPromiseResolveBlock)resolve
     }
     [self finishWithImage:(UIImage *)object resolve:resolve reject:reject];
   }];
+}
+
+RCT_EXPORT_METHOD(saveImageToGallery:(NSString *)uriString
+                  resolver:(RCTPromiseResolveBlock)resolve
+                  rejecter:(RCTPromiseRejectBlock)reject) {
+  if (uriString.length == 0) {
+    reject(@"INVALID_URI", @"Görsel yolu boş.", nil);
+    return;
+  }
+  NSURL *fileUrl = [uriString hasPrefix:@"file://"] ? [NSURL URLWithString:uriString] : [NSURL fileURLWithPath:uriString];
+  NSData *imgData = fileUrl ? [NSData dataWithContentsOfURL:fileUrl] : nil;
+  UIImage *image = imgData ? [UIImage imageWithData:imgData] : nil;
+  if (image == nil) {
+    reject(@"READ_FAILED", @"Görsel dosyası okunamadı.", nil);
+    return;
+  }
+
+  void (^saveBlock)(void) = ^{
+    [[PHPhotoLibrary sharedPhotoLibrary] performChanges:^{
+      [PHAssetChangeRequest creationRequestForAssetFromImage:image];
+    } completionHandler:^(BOOL success, NSError * _Nullable error) {
+      if (success) {
+        resolve(@(YES));
+      } else {
+        reject(@"SAVE_FAILED", error.localizedDescription ?: @"Görsel galeriye kaydedilemedi.", error);
+      }
+    }];
+  };
+
+  if (@available(iOS 14, *)) {
+    [PHPhotoLibrary requestAuthorizationForAccessLevel:PHAccessLevelAddOnly handler:^(PHAuthorizationStatus status) {
+      if (status == PHAuthorizationStatusAuthorized || status == PHAuthorizationStatusLimited) {
+        saveBlock();
+      } else {
+        reject(@"PERMISSION_DENIED", @"Galeriye kaydetme izni verilmedi.", nil);
+      }
+    }];
+  } else {
+    [PHPhotoLibrary requestAuthorization:^(PHAuthorizationStatus status) {
+      if (status == PHAuthorizationStatusAuthorized) {
+        saveBlock();
+      } else {
+        reject(@"PERMISSION_DENIED", @"Galeriye kaydetme izni verilmedi.", nil);
+      }
+    }];
+  }
 }
 
 @end

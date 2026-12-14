@@ -27,7 +27,7 @@ export default function DreamDictionaryScreen() {
         <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
           <View style={styles.titleBox}>
             <Text style={styles.title}>Rüya Sembol Sözlüğü</Text>
-            <View style={styles.titleLine} />
+
             <Text style={styles.subtitle}>Gördüğün sembollerin anlamını ücretsiz ara ve keşfet.</Text>
           </View>
 
@@ -60,18 +60,8 @@ export default function DreamDictionaryScreen() {
 
 const styles = StyleSheet.create({
   container: { padding: 16, paddingBottom: 32 },
-  titleBox: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 16,
-    padding: 16,
-    marginBottom: 12,
-    borderWidth: 1,
-    borderColor: '#E7DBFA',
-    alignItems: 'center',
-    elevation: 2,
-  },
-  title: { fontSize: 20, fontWeight: '700', color: PURPLE, textAlign: 'center' },
-  titleLine: { width: 60, height: 3, backgroundColor: YELLOW, borderRadius: 2, marginVertical: 8 },
+  titleBox: { marginBottom: 12 },
+  title: { fontSize: 18, fontWeight: 'bold', color: '#e7a96a', marginBottom: 12, backgroundColor: '#FAEFE6', padding: 10, textAlign: 'center', borderRadius: 8, elevation: 1 },
   subtitle: { fontSize: 13, color: '#4c3b66', textAlign: 'center' },
   searchInput: {
     backgroundColor: '#FFFFFF',

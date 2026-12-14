@@ -73,7 +73,9 @@ internal static class OidcVerifier
         CancellationToken ct)
     {
         string? jwksJson = provider == "google" ? config["Auth:GoogleJwksJson"] : config["Auth:AppleJwksJson"];
-        string? expectedAud = provider == "google" ? config["Auth:GoogleClientId"] : config["Auth:AppleBundleId"];
+        string? expectedAud = provider == "google"
+            ? config["Auth:GoogleClientId"]
+            : (config["Auth:AppleBundleId"] ?? config["Auth:AppleClientId"]);
         if (string.IsNullOrWhiteSpace(expectedAud)) return null;
 
         if (string.IsNullOrWhiteSpace(jwksJson))
@@ -106,7 +108,9 @@ internal static class OidcVerifier
     public static (string Subject, string Email)? Verify(string idToken, string provider, IConfiguration config)
     {
         string? jwksJson = provider == "google" ? config["Auth:GoogleJwksJson"] : config["Auth:AppleJwksJson"];
-        string? expectedAud = provider == "google" ? config["Auth:GoogleClientId"] : config["Auth:AppleBundleId"];
+        string? expectedAud = provider == "google"
+            ? config["Auth:GoogleClientId"]
+            : (config["Auth:AppleBundleId"] ?? config["Auth:AppleClientId"]);
         return VerifyTokenJson(idToken, provider, jwksJson, expectedAud);
     }
 
@@ -149,10 +153,14 @@ internal static class OidcVerifier
             if (!validIss) return null;
 
             var aud = p.TryGetProperty("aud", out var audProp) ? audProp.GetString() : null;
-            if (aud != expectedAud) return null;
+            var allowedAuds = expectedAud.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            if (string.IsNullOrEmpty(aud) || !allowedAuds.Contains(aud, StringComparer.Ordinal)) return null;
             if (!p.TryGetProperty("exp", out var expProp) || DateTimeOffset.FromUnixTimeSeconds(expProp.GetInt64()) <= DateTimeOffset.UtcNow)
                 return null;
-            if (p.TryGetProperty("email_verified", out var ev) && ev.ValueKind == JsonValueKind.False) return null;
+            if (p.TryGetProperty("email_verified", out var ev) &&
+                (ev.ValueKind == JsonValueKind.False ||
+                 (ev.ValueKind == JsonValueKind.String && string.Equals(ev.GetString(), "false", StringComparison.OrdinalIgnoreCase))))
+                return null;
 
             var sub = p.TryGetProperty("sub", out var subProp) ? subProp.GetString() : null;
             var email = p.TryGetProperty("email", out var mailProp) ? mailProp.GetString() : null;
@@ -186,10 +194,22 @@ internal sealed class SmtpEmailDispatcher(EmailQueue queue, IConfiguration confi
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        await foreach (var item in queue.ReadAllAsync(stoppingToken))
+        var pulse = new JobPulse("email");
+        var failure = new JobPulse("email-failure");
+        await using var reader = queue.ReadAllAsync(stoppingToken).GetAsyncEnumerator(stoppingToken);
+        while (!stoppingToken.IsCancellationRequested)
         {
+            pulse.Touch();
+            var next = reader.MoveNextAsync().AsTask();
+            while (!next.IsCompleted)
+            {
+                try { await next.WaitAsync(TimeSpan.FromMinutes(1), stoppingToken); }
+                catch (TimeoutException) { pulse.Touch(); }
+            }
+            if (!await next) break;
+            var item = reader.Current;
             var host = config["Email:SmtpHost"];
-            if (string.IsNullOrWhiteSpace(host)) continue;
+            if (string.IsNullOrWhiteSpace(host)) { failure.Touch(); continue; }
 
             try
             {
@@ -234,6 +254,7 @@ internal sealed class SmtpEmailDispatcher(EmailQueue queue, IConfiguration confi
             catch
             {
                 log.LogWarning("E-posta gönderimi geçici bir hata aldı.");
+                failure.Touch();
             }
         }
     }

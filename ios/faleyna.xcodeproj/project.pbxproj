@@ -12,6 +12,8 @@
 		761780ED2CA45674006654EE /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 761780EC2CA45674006654EE /* AppDelegate.swift */; };
 		F1A2B3C4D5E60708090A0B01 /* FaleynaMedia.m in Sources */ = {isa = PBXBuildFile; fileRef = F1A2B3C4D5E60708090A0B02 /* FaleynaMedia.m */; };
 		F1A2B3C4D5E60708090A0B03 /* FaleynaDevice.m in Sources */ = {isa = PBXBuildFile; fileRef = F1A2B3C4D5E60708090A0B04 /* FaleynaDevice.m */; };
+		F1A2B3C4D5E60708090A0B05 /* SkyOrientation.m in Sources */ = {isa = PBXBuildFile; fileRef = F1A2B3C4D5E60708090A0B06 /* SkyOrientation.m */; };
+		F1A2B3C4D5E60708090A0B07 /* SkyCameraView.m in Sources */ = {isa = PBXBuildFile; fileRef = F1A2B3C4D5E60708090A0B08 /* SkyCameraView.m */; };
 		81AB9BB82411601600AC10FF /* LaunchScreen.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 81AB9BB72411601600AC10FF /* LaunchScreen.storyboard */; };
 /* End PBXBuildFile section */
 
@@ -26,6 +28,9 @@
 		761780EC2CA45674006654EE /* AppDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = AppDelegate.swift; path = faleyna/AppDelegate.swift; sourceTree = "<group>"; };
 		F1A2B3C4D5E60708090A0B02 /* FaleynaMedia.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; name = FaleynaMedia.m; path = faleyna/FaleynaMedia.m; sourceTree = "<group>"; };
 		F1A2B3C4D5E60708090A0B04 /* FaleynaDevice.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; name = FaleynaDevice.m; path = faleyna/FaleynaDevice.m; sourceTree = "<group>"; };
+		F1A2B3C4D5E60708090A0B06 /* SkyOrientation.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; name = SkyOrientation.m; path = faleyna/SkyOrientation.m; sourceTree = "<group>"; };
+		F1A2B3C4D5E60708090A0B08 /* SkyCameraView.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; name = SkyCameraView.m; path = faleyna/SkyCameraView.m; sourceTree = "<group>"; };
+		F1A2B3C4D5E60708090A0B0A /* faleyna.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; name = faleyna.entitlements; path = faleyna/faleyna.entitlements; sourceTree = "<group>"; };
 		81AB9BB72411601600AC10FF /* LaunchScreen.storyboard */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = file.storyboard; name = LaunchScreen.storyboard; path = faleyna/LaunchScreen.storyboard; sourceTree = "<group>"; };
 		ED297162215061F000B7C4FE /* JavaScriptCore.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = JavaScriptCore.framework; path = System/Library/Frameworks/JavaScriptCore.framework; sourceTree = SDKROOT; };
 /* End PBXFileReference section */
@@ -49,6 +54,9 @@
 				761780EC2CA45674006654EE /* AppDelegate.swift */,
 				F1A2B3C4D5E60708090A0B02 /* FaleynaMedia.m */,
 				F1A2B3C4D5E60708090A0B04 /* FaleynaDevice.m */,
+				F1A2B3C4D5E60708090A0B06 /* SkyOrientation.m */,
+				F1A2B3C4D5E60708090A0B08 /* SkyCameraView.m */,
+				F1A2B3C4D5E60708090A0B0A /* faleyna.entitlements */,
 				13B07FB61A68108700A75B9A /* Info.plist */,
 				81AB9BB72411601600AC10FF /* LaunchScreen.storyboard */,
 				13B07FB81A68108700A75B9A /* PrivacyInfo.xcprivacy */,
@@ -123,6 +131,7 @@
 				13B07F871A680F5B00A75B9A /* Sources */,
 				13B07F8C1A680F5B00A75B9A /* Frameworks */,
 				13B07F8E1A680F5B00A75B9A /* Resources */,
+				F1A2B3C4D5E60708090A0B09 /* Copy App Fonts */,
 				00DD1BFF1BD5951E006B06BC /* Bundle React Native code and images */,
 				00EEFC60759A1932668264C0 /* [CP] Embed Pods Frameworks */,
 				E235C05ADACE081382539298 /* [CP] Copy Pods Resources */,
@@ -252,6 +261,21 @@
 			shellScript = "\"${PODS_ROOT}/Target Support Files/Pods-faleyna/Pods-faleyna-resources.sh\"\n";
 			showEnvVarsInLog = 0;
 		};
+		F1A2B3C4D5E60708090A0B09 /* Copy App Fonts */ = {
+			isa = PBXShellScriptBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputPaths = (
+			);
+			name = "Copy App Fonts";
+			outputPaths = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "mkdir -p \"${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}\"\ncp -f \"${SRCROOT}/../src/assets/fonts/\"*.ttf \"${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/\"\n";
+			showEnvVarsInLog = 0;
+		};
 /* End PBXShellScriptBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
@@ -262,6 +286,8 @@
 				761780ED2CA45674006654EE /* AppDelegate.swift in Sources */,
 				F1A2B3C4D5E60708090A0B01 /* FaleynaMedia.m in Sources */,
 				F1A2B3C4D5E60708090A0B03 /* FaleynaDevice.m in Sources */,
+				F1A2B3C4D5E60708090A0B05 /* SkyOrientation.m in Sources */,
+				F1A2B3C4D5E60708090A0B07 /* SkyCameraView.m in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -274,7 +300,9 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CLANG_ENABLE_MODULES = YES;
+				CODE_SIGN_ENTITLEMENTS = faleyna/faleyna.entitlements;
 				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = C7772D2A5J;
 				ENABLE_BITCODE = NO;
 				INFOPLIST_FILE = faleyna/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 15.1;
@@ -288,7 +316,7 @@
 					"-ObjC",
 					"-lc++",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = "com.faleyna.preview";
+				PRODUCT_BUNDLE_IDENTIFIER = "com.faleyna.app";
 				PRODUCT_NAME = faleyna;
 				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
 				SWIFT_VERSION = 5.0;
@@ -302,7 +330,9 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CLANG_ENABLE_MODULES = YES;
+				CODE_SIGN_ENTITLEMENTS = faleyna/faleyna.entitlements;
 				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = C7772D2A5J;
 				INFOPLIST_FILE = faleyna/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 15.1;
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -315,7 +345,7 @@
 					"-ObjC",
 					"-lc++",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = "com.faleyna.preview";
+				PRODUCT_BUNDLE_IDENTIFIER = "com.faleyna.app";
 				PRODUCT_NAME = faleyna;
 				SWIFT_VERSION = 5.0;
 				VERSIONING_SYSTEM = "apple-generic";

@@ -1,4 +1,5 @@
 // src/config/ads.ts
+import { Platform } from 'react-native';
 import mobileAds, {
   MaxAdContentRating,
   RequestOptions,
@@ -6,13 +7,15 @@ import mobileAds, {
 } from 'react-native-google-mobile-ads';
 import { ConsentResult, requestConsent } from '../services/consent';
 
-// 🔹 Ad Unit ID'leri
+// 🔹 Ad Unit ID'leri (Android & iOS Production)
+const IS_IOS = Platform.OS === 'ios';
+
 export const AdUnitIds = {
   // ✅ Aktif - Production ID'leri
-  rewarded:     'ca-app-pub-9439925710580612/4787122277', // ✅ Rewarded (Balance + Daily Card)
-  banner:       'ca-app-pub-9439925710580612/2194965569', // ✅ Banner (Home Screen)
-  interstitial: 'ca-app-pub-9439925710580612/4100726566', // ✅ Interstitial (History Detail)
-  
+  rewarded:     IS_IOS ? 'ca-app-pub-9439925710580612/2356199703' : 'ca-app-pub-9439925710580612/4787122277',
+  banner:       IS_IOS ? 'ca-app-pub-9439925710580612/2965562030' : 'ca-app-pub-9439925710580612/2194965569',
+  interstitial: IS_IOS ? 'ca-app-pub-9439925710580612/7744257751' : 'ca-app-pub-9439925710580612/4100726566',
+
   // ⚠️ Pasif
   appOpen:      '', // App Open kaldırıldı
 };

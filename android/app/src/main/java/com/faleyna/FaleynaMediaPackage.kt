@@ -7,8 +7,8 @@ import com.facebook.react.uimanager.ViewManager
 
 class FaleynaMediaPackage : ReactPackage {
     override fun createNativeModules(reactContext: ReactApplicationContext): List<NativeModule> =
-        listOf(FaleynaMediaModule(reactContext), FaleynaDeviceModule(reactContext))
+        listOf(FaleynaMediaModule(reactContext), FaleynaDeviceModule(reactContext), SkyOrientationModule(reactContext))
 
     override fun createViewManagers(reactContext: ReactApplicationContext): List<ViewManager<*, *>> =
-        emptyList()
+        listOf(SkyCameraViewManager())
 }

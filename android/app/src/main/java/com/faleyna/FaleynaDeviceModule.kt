@@ -129,7 +129,7 @@ class FaleynaDeviceModule(reactContext: ReactApplicationContext) : ReactContextB
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
             val notification = NotificationCompat.Builder(reactApplicationContext, CHANNEL_ID)
-                .setSmallIcon(android.R.drawable.ic_dialog_info)
+                .setSmallIcon(R.drawable.ic_notification_confetti)
                 .setContentTitle(title)
                 .setContentText(body)
                 .setAutoCancel(true)

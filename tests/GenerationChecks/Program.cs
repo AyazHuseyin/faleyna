@@ -3,8 +3,40 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Logging.Abstractions;
 
 void Check(bool ok,string label){if(!ok)throw new Exception(label);}
+Check(PendulumAi.Material("").Note == "", "questionless intention");
+Check(PendulumAi.Material("Bu iş görüşmesi nasıl gider?").Note == "Bu iş görüşmesi nasıl gider?", "pendulum question forwarded");
+Check(PendulumAi.IsExplicitlyOutOfScope("Borsada yatırım yapayım mı?") && !PendulumAi.IsExplicitlyOutOfScope("İş görüşmem nasıl geçer?"), "pendulum scope filter");
+Check(PendulumAi.IsExplicitlyOutOfScope("Ekonomi nasıl olacak?"), "pendulum economy filter");
+Check(PendulumAi.ValidSecret("test-secret", "test-secret") && !PendulumAi.ValidSecret("test-secret", "wrong") && !PendulumAi.ValidSecret("", ""), "pendulum internal authentication");
+var pushTestPath = Path.Combine(Path.GetTempPath(), $"faleyna-push-test-{Guid.NewGuid():N}.json");
+using (var pushRsa = RSA.Create(2048))
+{
+    await File.WriteAllTextAsync(pushTestPath, JsonSerializer.Serialize(new { type = "service_account", project_id = "test-project", client_email = "test@example.invalid", private_key = pushRsa.ExportPkcs8PrivateKeyPem() }));
+    try
+    {
+        var pushConfig = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string,string?> { ["Push:FirebaseServiceAccountFile"] = pushTestPath, ["Push:FirebaseProjectId"] = "test-project" }).Build();
+        var pushHandler = new PushRecorder();
+        var push = new FirebasePush(pushConfig, new TestHttpFactory(pushHandler), NullLogger<FirebasePush>.Instance);
+        var reading = Guid.NewGuid();
+        Check(await push.Send("synthetic-token", reading, default) == PushResult.Delivered && pushHandler.Body.Contains(reading.ToString()) && !pushHandler.Body.Contains("notification\""), "firebase data-only message");
+        pushHandler.Status = HttpStatusCode.ServiceUnavailable;
+        Check(await push.Send("synthetic-token", reading, default) == PushResult.Retry, "firebase retry");
+        pushHandler.Status = HttpStatusCode.NotFound;
+        Check(await push.Send("synthetic-token", reading, default) == PushResult.InvalidToken, "firebase invalid token");
+    }
+    finally { File.Delete(pushTestPath); }
+}
+Check(PendulumAi.Validate(new GenerationResult("Niyet", "Bugün kendine küçük bir iyilik yap.", [], 1, "test"), false)?.Answer == "Niyet", "pendulum intention output");
+Check(PendulumAi.Validate(new GenerationResult("Evet", "Bu konuya sakin bir adım atabilirsin.", [], 1, "test"), true)?.Answer == "Evet", "pendulum answer output");
+Check(PendulumAi.Validate(new GenerationResult("Yanlış", "Bu konuya sakin bir adım atabilirsin.", [], 1, "test"), true) is null, "pendulum invalid output");
+var sky = AstroChart.CalculateSkyPositions(new DateTime(2024, 3, 20, 12, 0, 0, DateTimeKind.Utc), 0, 0);
+Check(sky.Length == 9 && sky.Single(p => p.Body == "Sun").Altitude > 87, "equatorial equinox sky");
+Check(sky.All(p => p.Azimuth >= 0 && p.Azimuth < 360 && p.Altitude is >= -90 and <= 90), "sky coordinate range");
+try { AstroChart.CalculateSkyPositions(DateTime.UtcNow, double.NaN, 0); throw new Exception("invalid sky location accepted"); }
+catch (ArgumentException) { }
 var handler=new Recorder();
 var provider=new GeminiReader(new HttpClient(handler),"fixture-only","gemini-test");
 var note="Bir kuş gördüm. mail@example.invalid +90 532 111 22 33";
@@ -211,7 +243,95 @@ finally
     if(Directory.Exists(stateDir)) Directory.Delete(stateDir,true);
 }
 
-Console.WriteLine("Provider contract, content checks, data minimization, four reference charts, Vertex AI and credit switchover tests passed.");
+// MiniCompatibilityScorer determinizm, simetri ve günlük değişim doğrulamaları
+var testDay = new DateOnly(2026, 12, 13);
+var ab = MiniCompatibilityScorer.Calculate("oglak", "terazi", testDay);
+var ba = MiniCompatibilityScorer.Calculate("terazi", "oglak", testDay);
+Check(ab.Score == ba.Score && ab.CanonicalA == ba.CanonicalA && ab.CanonicalB == ba.CanonicalB, "mini-compat order symmetry");
+Check(ab.Score == MiniCompatibilityScorer.Calculate("oglak", "terazi", testDay).Score, "mini-compat same-day determinism");
+var twoWeekScores = Enumerable.Range(0, 14)
+    .Select(i => MiniCompatibilityScorer.Calculate("oglak", "terazi", new DateOnly(2026, 12, 1).AddDays(i)).Score)
+    .ToArray();
+Check(twoWeekScores.Distinct().Count() >= 3 && twoWeekScores.All(s => s is >= 55 and <= 98), "mini-compat varies naturally across days for oglak-terazi");
+string[] allSigns = ["koc", "boga", "ikizler", "yengec", "aslan", "basak", "terazi", "akrep", "yay", "oglak", "kova", "balik"];
+foreach (var s1 in allSigns)
+{
+    foreach (var s2 in allSigns)
+    {
+        var r = MiniCompatibilityScorer.Calculate(s1, s2, testDay);
+        Check(r.Score is >= 55 and <= 98 && r.ActiveFactorsTr.Length > 0 && !string.IsNullOrWhiteSpace(r.FallbackSummaryTr), $"mini-compat valid range {s1}-{s2}");
+    }
+}
+var compatMat = DailyAiRequestWorker.BuildMaterial("mini_compat", "Oğlak ve Terazi", "tr");
+Check(compatMat is not null && !compatMat.Instruction.Contains("PUAN:"), "mini-compat AI prompt no longer picks score");
+
+// NumerologyCalculator Türkçe harf eşlemesi, Ana Sayı koruması ve PII güvenliği
+Check(NumerologyCalculator.GetLetterValue('Ç') == 3 && NumerologyCalculator.GetLetterValue('Ğ') == 7 &&
+      NumerologyCalculator.GetLetterValue('İ') == 9 && NumerologyCalculator.GetLetterValue('I') == 9 &&
+      NumerologyCalculator.GetLetterValue('Ö') == 6 && NumerologyCalculator.GetLetterValue('Ş') == 1 &&
+      NumerologyCalculator.GetLetterValue('Ü') == 3, "numerology turkish letter mapping");
+Check(NumerologyCalculator.IsTurkishVowel('İ') && NumerologyCalculator.IsTurkishVowel('Ü') && !NumerologyCalculator.IsTurkishVowel('Ş'), "numerology turkish vowels");
+Check(NumerologyCalculator.ReduceWithMasters(11) == 11 && NumerologyCalculator.ReduceWithMasters(22) == 22 &&
+      NumerologyCalculator.ReduceWithMasters(33) == 33 && NumerologyCalculator.ReduceWithMasters(29) == 11, "numerology master numbers preserved");
+var master11 = NumerologyCalculator.Calculate("Çağla Şahin", new DateOnly(1990, 10, 9), 2026);
+var master22 = NumerologyCalculator.Calculate("Özgür Çelik", new DateOnly(1982, 11, 9), 2026);
+Check(master11.LifePath == 11 && master22.LifePath == 22, "numerology deterministic life path masters");
+var numNote = "Ad Soyad: Çağla Şahin Öztürk\nDoğum Tarihi: 1990-10-09\nOdak / Niyet: Kariyer yönelimi mail@example.invalid +90 532 111 22 33";
+var numMat = new ReadingMaterial("numerology", 2, "Numeroloji yorumu", numNote, [], null);
+var numPayload = ReadingSafety.PreparePayloadJson(numMat);
+using (var numDoc = JsonDocument.Parse(numPayload))
+{
+    var numObj = numDoc.RootElement.GetProperty("numerology");
+    Check(numObj.GetProperty("lifePath").GetInt32() == 11 &&
+          numObj.GetProperty("destiny").GetInt32() == NumerologyCalculator.Calculate("Çağla Şahin Öztürk", new DateOnly(1990, 10, 9), 2026).Destiny &&
+          !numPayload.Contains("example.invalid") && !numPayload.Contains("532"),
+          "numerology payload preserves server numbers and scrubs pii");
+}
+
+// PushCopy kişiselleştirme ve FirebasePush özel gövde iletimi
+Check(PushCopy.FormatReadingReady("coffee", "Medyum Nebiş") == "Medyum Nebiş kahve falını yorumladı.", "push copy coffee advisor");
+Check(PushCopy.FormatReadingReady("tarot", "Yalvaç") == "Yalvaç tarot yorumunu yaptı.", "push copy tarot advisor");
+Check(PushCopy.FormatReadingReady("natal", "Astro Leyla") == "Astro Leyla doğum haritanı hazırladı.", "push copy natal advisor");
+Check(PushCopy.FormatReadingReady(null, null) == PushCopy.GenericReadingReady, "push copy fallback");
+var pushPath2 = Path.Combine(Path.GetTempPath(), $"faleyna-push-custom-{Guid.NewGuid():N}.json");
+using (var pushRsa2 = RSA.Create(2048))
+{
+    await File.WriteAllTextAsync(pushPath2, JsonSerializer.Serialize(new { type = "service_account", project_id = "test-project", client_email = "test@example.invalid", private_key = pushRsa2.ExportPkcs8PrivateKeyPem() }));
+    try
+    {
+        var cfg2 = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["Push:FirebaseServiceAccountFile"] = pushPath2, ["Push:FirebaseProjectId"] = "test-project" }).Build();
+        var rec2 = new PushRecorder();
+        var fp2 = new FirebasePush(cfg2, new TestHttpFactory(rec2), NullLogger<FirebasePush>.Instance);
+        var rid2 = Guid.NewGuid();
+        var body2 = PushCopy.FormatReadingReady("coffee", "Medyum Nebiş");
+        Check(await fp2.Send("token-1", rid2, body2, default) == PushResult.Delivered, "custom push send succeeded");
+        using var pushDoc2 = JsonDocument.Parse(rec2.Body);
+        var dataEl = pushDoc2.RootElement.GetProperty("message").GetProperty("data");
+        Check(dataEl.GetProperty("body").GetString() == body2 && dataEl.GetProperty("readingId").GetString() == rid2.ToString(), "custom push payload matches readingId and localized body");
+    }
+    finally { File.Delete(pushPath2); }
+}
+
+// Niyet ve Dert Köşesi prompt sözleşme kontrolleri
+var intentMat = DailyAiRequestWorker.BuildMaterial("intention", "", "tr");
+Check(intentMat is not null && intentMat.Instruction.Contains("YAPMACIK İFADE YASAĞI"), "intention natural prompt rules");
+var confMat = DailyAiRequestWorker.BuildMaterial("confession", "Son mesaj: Merhaba", "tr");
+Check(confMat is not null && confMat.Instruction.Contains("TAKİP SORUSU KURALI") && confMat.Instruction.Contains("canım"), "confession follow-up and warm tone rules");
+
+// Proaktif bildirim kuralları (Seri kurtarma + Dolunay/Yeniay/Retro tespiti)
+var (stTitle, stBody) = ProactivePushRules.FormatStreakRescue(5, 2);
+Check(stTitle.Contains("Serini") && stBody.Contains("5 günlük") && stBody.Contains("+2 Ametist"), "proactive streak rescue copy");
+var monthEvents = Enumerable.Range(0, 35)
+    .Select(i => ProactivePushRules.EvaluateSkyEvent(new DateOnly(2026, 12, 1).AddDays(i)))
+    .Where(e => e is not null)
+    .ToArray();
+Check(monthEvents.Length >= 2 && monthEvents.Length <= 5, "proactive sky events fire only on major moon/retro onset days (no daily spam)");
+var sampleEv = monthEvents[0]!;
+var signBody = ProactivePushRules.FormatSkyEventBody(sampleEv, "aslan");
+var genBody = ProactivePushRules.FormatSkyEventBody(sampleEv, null);
+Check(signBody.Contains("Aslan") && !genBody.Contains("Aslan"), "proactive sky event personalizes when sunSign exists");
+
+Console.WriteLine("Provider contract, content checks, data minimization, four reference charts, mini-compat, numerology, push copy, proactive push, Vertex AI and credit switchover tests passed.");
 
 internal sealed class Recorder : HttpMessageHandler{
     public string Data="",Finish="STOP",ErrorBody="{\"error\":{\"message\":\"quota\"}}",Answer=JsonSerializer.Serialize(new{title="Kanatlar",message="Kuş sembolü yeni bir yere duyduğun merakı çağrıştırabilir."});
@@ -260,5 +380,24 @@ internal sealed class VertexRecorder : HttpMessageHandler{
         if((int)RawStatus>=400)return new HttpResponseMessage(RawStatus){Content=new StringContent("{}",Encoding.UTF8,"application/json")};
         var json=JsonSerializer.Serialize(new{stop_reason=StopReason,content=new[]{new{type="text",text=Answer}}});
         return new HttpResponseMessage(RawStatus){Content=new StringContent(json,Encoding.UTF8,"application/json")};
+    }
+}
+
+internal sealed class TestHttpFactory(HttpMessageHandler handler) : IHttpClientFactory
+{
+    public HttpClient CreateClient(string name) => new(handler, disposeHandler: false);
+}
+
+internal sealed class PushRecorder : HttpMessageHandler
+{
+    public HttpStatusCode Status = HttpStatusCode.OK;
+    public string Body = "";
+    protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+    {
+        if (request.RequestUri?.Host == "oauth2.googleapis.com")
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("{\"access_token\":\"fixture\",\"expires_in\":3600}") };
+        if (request.RequestUri?.Host != "fcm.googleapis.com" || request.Headers.Authorization?.Scheme != "Bearer") throw new Exception("push destination");
+        Body = await request.Content!.ReadAsStringAsync(ct);
+        return new HttpResponseMessage(Status) { Content = new StringContent(Status == HttpStatusCode.NotFound ? "{\"error\":{\"details\":[{\"errorCode\":\"UNREGISTERED\"}]}}" : "{}") };
     }
 }

@@ -2,6 +2,7 @@ using CosineKitty;
 
 internal sealed record ChartInput(DateOnly Date, TimeOnly? Time, double Latitude, double Longitude, string Zone, int? OffsetMinutes);
 internal sealed record PlanetPosition(string Body, double Longitude);
+internal sealed record SkyPosition(string Body, double Azimuth, double Altitude);
 internal sealed record AspectHit(string FirstBody, string SecondBody, string Aspect, double Orb);
 internal sealed record ChartFacts(bool Approximate, PlanetPosition[] Planets, double? Ascendant, int[]? WholeSignHouses, AspectHit[]? Aspects = null);
 
@@ -21,6 +22,20 @@ internal static class AstroChart
         Body.Jupiter,Body.Saturn,Body.Uranus,Body.Neptune,Body.Pluto];
     private static readonly (string Name, double Angle)[] MajorAspects = [("Conjunction",0),("Sextile",60),("Square",90),("Trine",120),("Opposition",180)];
     private static double Wrap(double angle) => (angle%360+360)%360;
+
+    public static SkyPosition[] CalculateSkyPositions(DateTime utc, double latitude, double longitude)
+    {
+        if (!double.IsFinite(latitude) || !double.IsFinite(longitude) || Math.Abs(latitude) > 90 || Math.Abs(longitude) > 180)
+            throw new ArgumentException("invalid_location");
+        var time = new AstroTime(utc);
+        var observer = new Observer(latitude, longitude, 0);
+        return Bodies.Where(body => body != Body.Pluto).Select(body =>
+        {
+            var equator = Astronomy.Equator(body, time, observer, EquatorEpoch.OfDate, Aberration.Corrected);
+            var horizon = Astronomy.Horizon(time, observer, equator.ra, equator.dec, Refraction.None);
+            return new SkyPosition(body.ToString(), horizon.azimuth, horizon.altitude);
+        }).ToArray();
+    }
 
     private static DateTime ResolveUtc(DateOnly date, TimeOnly? time, double latitude, double longitude, string zoneId, int? offsetMinutes)
     {
@@ -224,7 +239,8 @@ internal static class AstroChart
         var bodyNamesTr = new Dictionary<string, string>
         {
             ["Sun"] = "Güneş", ["Moon"] = "Ay", ["Mercury"] = "Merkür",
-            ["Venus"] = "Venüs", ["Mars"] = "Mars", ["Jupiter"] = "Jüpiter", ["Saturn"] = "Satürn"
+            ["Venus"] = "Venüs", ["Mars"] = "Mars", ["Jupiter"] = "Jüpiter", ["Saturn"] = "Satürn",
+            ["Uranus"] = "Uranüs", ["Neptune"] = "Neptün"
         };
 
         var skyPlanets = chart.Planets

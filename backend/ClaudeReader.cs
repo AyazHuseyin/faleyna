@@ -11,7 +11,7 @@ internal static class ClaudeMessageCodec
         var content = new List<object>();
         if (m.Kind is "coffee" or "palm")
         {
-            var photos = ReadingSafety.CleanCoffeePhotos(m.Photos);
+            var photos = ReadingSafety.CleanCoffeePhotos(m.Photos, m.Kind == "palm" ? m.Photos?.Length == 3 ? 3 : 1 : 3);
             if (photos is null) return null;
             foreach (var clean in photos)
             {

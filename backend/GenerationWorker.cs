@@ -5,9 +5,12 @@ internal sealed class GenerationWorker(NpgsqlDataSource db, ReadingRouter provid
 {
     protected override async Task ExecuteAsync(CancellationToken ct)
     {
+        var pulse = new JobPulse("generation");
         while(!ct.IsCancellationRequested){
             try {
-                if(!await ProcessOne(ct)) await Task.Delay(TimeSpan.FromSeconds(5),ct);
+                var processed = await ProcessOne(ct);
+                pulse.Touch();
+                if(!processed) await Task.Delay(TimeSpan.FromSeconds(5),ct);
             } catch(Exception ex) when(!ct.IsCancellationRequested && ex is NpgsqlException or HttpRequestException or OperationCanceledException){
                 // The current lease expires; maintenance retries or refunds after its attempt limit.
                 log.LogWarning("Yorum üretimi geçici olarak durdu.");

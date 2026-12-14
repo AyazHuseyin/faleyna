@@ -14,7 +14,6 @@ import {
   Platform,
   Image,
   Pressable,
-  Dimensions,
 } from 'react-native';
 import { RouteProp, useRoute } from '@react-navigation/native';
 import Layout from '../components/Layout';
@@ -30,7 +29,6 @@ import { RootStackParamList } from '../types/navigation';
 
 type SolarReturnRouteProp = RouteProp<RootStackParamList, 'SolarReturn'>;
 
-const { height: SCREEN_H } = Dimensions.get('window');
 
 // Renkler (Compatibility ile uyumlu)
 const PURPLE = '#5f3d9f';
@@ -154,7 +152,7 @@ export default function SolarReturnScreen() {
           behavior={Platform.OS === 'ios' ? 'padding' : undefined}
           style={styles.dpModalOverlay}
         >
-          <View style={[styles.formModalCard, { maxHeight: Math.round(SCREEN_H * 0.7) }]}>
+          <View style={[styles.formModalCard, { maxHeight: '70%' }]}>
             {/* Scrollable Form */}
             <ScrollView
               showsVerticalScrollIndicator

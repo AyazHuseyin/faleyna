@@ -159,7 +159,7 @@ const ShareImageGenerate = forwardRef(
           ref as React.RefObject<ShareImageGeneratorRef>
         ).current?.generateImageUri();
         if (!uri) throw new Error('URI alınamadı');
-        if (Platform.OS === 'android' && NativeModules.FaleynaMedia?.saveImageToGallery) {
+        if (NativeModules.FaleynaMedia?.saveImageToGallery) {
           await NativeModules.FaleynaMedia.saveImageToGallery(uri);
           onSuccess?.('Görsel galeride kaydedildi.');
           setVisible(false);

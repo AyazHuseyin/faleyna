@@ -25,6 +25,7 @@ internal sealed class DailyHoroscopeWorker(
     };
 
     private static readonly CultureInfo TrCulture = CultureInfo.GetCultureInfo("tr-TR");
+    private readonly JobPulse pulse = new("horoscope");
 
     protected override async Task ExecuteAsync(CancellationToken stop)
     {
@@ -63,6 +64,7 @@ internal sealed class DailyHoroscopeWorker(
                 }
             }
 
+            pulse.Touch();
             if (missing.Count == 0)
             {
                 return;

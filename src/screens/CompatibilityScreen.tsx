@@ -39,8 +39,7 @@ import eventBus from '../utils/eventBus';
 
 type CompatibilityRouteProp = RouteProp<RootStackParamList, 'Compatibility'>;
 
-const { width: SCREEN_W, height: SCREEN_H } = Dimensions.get('window');
-const MODAL_MAX_HEIGHT = Math.round(SCREEN_H * 0.9);
+const { width: SCREEN_W } = Dimensions.get('window');
 
 // Renkler
 const PURPLE = '#5f3d9f';
@@ -404,7 +403,7 @@ export default function CompatibilityScreen() {
         <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={styles.dpModalOverlay}>
           <View
             key={`mc-${modalVersion}`}
-            style={[styles.formModalCard, { maxHeight: MODAL_MAX_HEIGHT }]}
+            style={[styles.formModalCard, { maxHeight: '90%' }]}
             onLayout={(e) => {
               const w = e.nativeEvent.layout.width;
               setPageW(Math.max(260, Math.round(w)));

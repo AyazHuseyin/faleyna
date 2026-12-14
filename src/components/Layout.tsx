@@ -3,6 +3,7 @@ import React, { useEffect, ReactNode, useRef, useState } from 'react';
 import {
   StyleSheet,
   View,
+  Keyboard,
   StatusBar,
   ImageBackground,
 } from 'react-native';
@@ -23,14 +24,24 @@ type LayoutProps = {
   children: ReactNode;
   showHeader?: boolean;
   showFooter?: boolean;
+  hideBottomInset?: boolean;
+  onInterceptNavigate?: (proceed: () => void) => void;
 };
 
 export default function Layout({
   children,
   showHeader = true,
   showFooter = true,
+  hideBottomInset = false,
+  onInterceptNavigate,
 }: LayoutProps) {
   const insets = useSafeAreaInsets();
+  const [keyboardVisible, setKeyboardVisible] = useState(() => Keyboard.isVisible());
+  useEffect(() => {
+    const show = Keyboard.addListener('keyboardDidShow', () => setKeyboardVisible(true));
+    const hide = Keyboard.addListener('keyboardDidHide', () => setKeyboardVisible(false));
+    return () => { show.remove(); hide.remove(); };
+  }, []);
   const navigation = useNavigation<NavigationProp<RootStackParamList>>();
 
   // 🔒 insets.top stabilize (reklâm kapanışında 0 “şok”unu yut)
@@ -79,7 +90,7 @@ export default function Layout({
 
       {/* ✅ Uygulama ana alanı */}
       <View style={styles.container}>
-        {showHeader && <Header />}
+        {showHeader && <Header onInterceptNavigate={onInterceptNavigate} />}
 
         <ImageBackground
           source={backgroundImage}
@@ -92,12 +103,12 @@ export default function Layout({
           </PhoneCanvas>
         </ImageBackground>
 
-        {showFooter && <Footer />}
+        {showFooter && !keyboardVisible && <Footer onInterceptNavigate={onInterceptNavigate} />}
       </View>
       
 
       {/* ✅ Alt navigation bar (gesture bar) için beyaz boşluk */}
-      <View style={{ height: insets.bottom, backgroundColor: '#fff' }} />
+      {!hideBottomInset && !keyboardVisible && <View style={{ height: insets.bottom, backgroundColor: '#fff' }} />}
     </View>
   );
 }

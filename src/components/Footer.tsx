@@ -10,9 +10,18 @@ import eventBus from '../utils/eventBus';
 
 type RouteName = keyof RootStackParamList;
 
-export default function Footer() {
+type FooterProps = {
+  onInterceptNavigate?: (proceed: () => void) => void;
+};
+
+export default function Footer({ onInterceptNavigate }: FooterProps) {
   const navigation = useNavigation<NavigationProp<RootStackParamList>>();
   const route = useRoute<RouteProp<RootStackParamList, RouteName>>();
+  const navigateTo = (screen: 'Home' | 'ChooseFortuneType' | 'Advisors' | 'FortuneHistory') => {
+    const run = () => navigation.navigate(screen);
+    if (onInterceptNavigate) onInterceptNavigate(run);
+    else run();
+  };
 
   const [unreadCount, setUnreadCount] = useState<number>(0);
 
@@ -79,28 +88,28 @@ export default function Footer() {
         resizeMode="cover"
       />
 
-      <TouchableOpacity style={styles.iconContainer} onPress={() => navigation.navigate('Home')}>
+      <TouchableOpacity style={styles.iconContainer} onPress={() => navigateTo('Home')}>
         <View style={styles.iconCenter}>
           <Image source={require('../assets/images/home.png')} style={styles.home} />
           {route.name === 'Home' && <View style={styles.underline} />}
         </View>
       </TouchableOpacity>
 
-      <TouchableOpacity style={styles.iconContainer} onPress={() => navigation.navigate('ChooseFortuneType')}>
+      <TouchableOpacity style={styles.iconContainer} onPress={() => navigateTo('ChooseFortuneType')}>
         <View style={styles.iconCenter}>
           <Image source={require('../assets/images/fal.png')} style={styles.fal} />
           {route.name === 'ChooseFortuneType' && <View style={styles.underline} />}
         </View>
       </TouchableOpacity>
 
-      <TouchableOpacity style={styles.iconContainer} onPress={() => navigation.navigate('Advisors')}>
+      <TouchableOpacity style={styles.iconContainer} onPress={() => navigateTo('Advisors')}>
         <View style={styles.iconCenter}>
           <Image source={require('../assets/images/yorumcular.png')} style={styles.yorumcular} />
           {route.name === 'Advisors' && <View style={styles.underline} />}
         </View>
       </TouchableOpacity>
 
-      <TouchableOpacity style={styles.iconContainer} onPress={() => navigation.navigate('FortuneHistory')}>
+      <TouchableOpacity style={styles.iconContainer} onPress={() => navigateTo('FortuneHistory')}>
         <View style={styles.iconCenter}>
           <Image source={require('../assets/images/gecmis.png')} style={styles.gecmis} />
           {showBadge && (

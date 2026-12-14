@@ -230,15 +230,19 @@ internal sealed class OutboxDispatcher(
     IHubContext<ReadingsHub> hub,
     IConfiguration config,
     IHttpClientFactory httpFactory,
+    FirebasePush firebase,
+    ApnsPush apns,
     ILogger<OutboxDispatcher> log) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
+        var pulse = new JobPulse("reading-push");
         while (!stoppingToken.IsCancellationRequested)
         {
             try
             {
                 await DispatchBatch(stoppingToken);
+                pulse.Touch();
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
             {
@@ -257,28 +261,39 @@ internal sealed class OutboxDispatcher(
 
     private async Task DispatchBatch(CancellationToken ct)
     {
-        var events = new List<(Guid OwnerId, Guid ReadingId, string Event)>();
-        await using (var cmd = db.CreateCommand("SELECT owner_id,reading_id,event FROM app.claim_due_outbox(25)"))
+        var events = new List<(Guid Id, Guid? OwnerId, Guid ReadingId, string Event)>();
+        await using (var cmd = db.CreateCommand("SELECT id,owner_id,reading_id,event FROM app.claim_due_outbox(25)"))
         await using (var reader = await cmd.ExecuteReaderAsync(ct))
         {
             while (await reader.ReadAsync(ct))
             {
-                if (reader.IsDBNull(0)) continue;
-                events.Add((reader.GetGuid(0), reader.GetGuid(1), reader.GetString(2)));
+                events.Add((reader.GetGuid(0), reader.IsDBNull(1) ? null : reader.GetGuid(1), reader.GetGuid(2), reader.GetString(3)));
             }
         }
 
         foreach (var item in events)
         {
-            await hub.Clients.Group(ReadingsHub.GroupName(item.OwnerId)).SendAsync("reading_ready", new { readingId = item.ReadingId, eventType = item.Event }, ct);
-            await TryDispatchPushAsync(item.OwnerId, item.ReadingId, item.Event, ct);
+            var delivered = item.OwnerId is null;
+            try
+            {
+                if (item.OwnerId is Guid owner)
+                {
+                    await hub.Clients.Group(ReadingsHub.GroupName(owner)).SendAsync("reading_ready", new { readingId = item.ReadingId, eventType = item.Event }, ct);
+                    delivered = item.Event != "complete" || await TryDispatchPushAsync(owner, item.ReadingId, item.Event, ct);
+                }
+                await using var finish = db.CreateCommand("SELECT app.finish_outbox($1,$2)");
+                finish.Parameters.AddWithValue(item.Id);
+                finish.Parameters.AddWithValue(delivered);
+                await finish.ExecuteNonQueryAsync(ct);
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
+            catch (Exception ex) { log.LogWarning("Bildirim işlemi yeniden denenecek: {ErrorType}.", ex.GetType().Name); }
         }
     }
 
-    private async Task TryDispatchPushAsync(Guid ownerId, Guid readingId, string eventType, CancellationToken ct)
+    private async Task<bool> TryDispatchPushAsync(Guid ownerId, Guid readingId, string eventType, CancellationToken ct)
     {
         var webhookUrl = config["Push:WebhookUrl"];
-        if (string.IsNullOrWhiteSpace(webhookUrl)) return;
 
         var tokens = new List<(string Platform, string Token)>();
         await using (var cmd = db.CreateCommand("SELECT platform, push_token FROM app.account_push_tokens($1)"))
@@ -288,13 +303,31 @@ internal sealed class OutboxDispatcher(
             while (await reader.ReadAsync(ct))
                 tokens.Add((reader.GetString(0), reader.GetString(1)));
         }
-        if (tokens.Count == 0) return;
+        if (tokens.Count == 0) return true;
 
+        var pushBody = await ResolveReadingPushBodyAsync(readingId, ct);
         var pushSecret = config["Push:WebhookSecret"];
         using var client = httpFactory.CreateClient();
         client.Timeout = TimeSpan.FromSeconds(5);
+        var allDelivered = true;
         foreach (var device in tokens)
         {
+            if (device.Platform == "android" || device.Platform == "ios")
+            {
+                var result = device.Platform == "ios"
+                    ? await apns.Send(device.Token, readingId, pushBody, ct)
+                    : await firebase.Send(device.Token, readingId, pushBody, ct);
+                if (result == PushResult.InvalidToken)
+                {
+                    await using var clear = db.CreateCommand("SELECT app.clear_invalid_push_token($1,$2)");
+                    clear.Parameters.AddWithValue(ownerId);
+                    clear.Parameters.AddWithValue(device.Token);
+                    await clear.ExecuteNonQueryAsync(ct);
+                }
+                else if (result == PushResult.Retry) allDelivered = false;
+                continue;
+            }
+            if (string.IsNullOrWhiteSpace(webhookUrl)) { allDelivered = false; continue; }
             try
             {
                 using var req = new HttpRequestMessage(HttpMethod.Post, webhookUrl);
@@ -306,14 +339,42 @@ internal sealed class OutboxDispatcher(
                     pushToken = device.Token,
                     readingId,
                     eventType,
+                    title = "Faleyna",
+                    body = pushBody,
                     deepLink = $"faleyna://reading/{readingId}"
                 });
-                using var _ = await client.SendAsync(req, ct);
+                using var response = await client.SendAsync(req, ct);
+                if (!response.IsSuccessStatusCode) allDelivered = false;
             }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
             catch
             {
+                allDelivered = false;
                 log.LogWarning("Anlık bildirim iletimi geçici hata aldı.");
             }
         }
+        return allDelivered;
+    }
+
+    private async Task<string> ResolveReadingPushBodyAsync(Guid readingId, CancellationToken ct)
+    {
+        try
+        {
+            await using var cmd = db.CreateCommand("SELECT kind, advisor_name FROM app.reading_push_context($1)");
+            cmd.Parameters.AddWithValue(readingId);
+            await using var reader = await cmd.ExecuteReaderAsync(ct);
+            if (await reader.ReadAsync(ct))
+            {
+                var kind = reader.IsDBNull(0) ? null : reader.GetString(0);
+                var advisorName = reader.IsDBNull(1) ? null : reader.GetString(1);
+                return PushCopy.FormatReadingReady(kind, advisorName);
+            }
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
+        catch
+        {
+            // Eski veya eksik kayıt durumunda güvenli genel metne dön.
+        }
+        return PushCopy.GenericReadingReady;
     }
 }

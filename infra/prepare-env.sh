@@ -18,3 +18,6 @@ fi
 if ! grep -q '^GENERATION_PASSWORD=' "$envfile"; then
   printf 'GENERATION_PASSWORD=%s\n' "$(openssl rand -hex 32)" >> "$envfile"
 fi
+if ! grep -q '^PENDULUM_AI_SECRET=' "$envfile"; then
+  printf 'PENDULUM_AI_SECRET=%s\n' "$(openssl rand -hex 32)" >> "$envfile"
+fi

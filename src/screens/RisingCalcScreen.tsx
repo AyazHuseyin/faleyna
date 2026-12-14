@@ -1,16 +1,18 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useState } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, ScrollView, Modal } from 'react-native';
 import DatePicker from 'react-native-date-picker';
-import { useNavigation } from '@react-navigation/native';
+import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import Layout from '../components/Layout';
 import Loader from '../components/Loader';
 import SweetAlert from '../components/SweetAlert';
 import SelectPicker from '../components/SelectPicker';
+import StoryCardModal from '../components/StoryCardModal';
 import cityData from '../utils/cityData.json';
 import fortuneService from '../services/fortuneService';
 import { getProfile } from '../services/userService';
-import { parseProfileDate } from '../utils/zodiacFromDate';
+import { formatCalendarDate, parseProfileDate } from '../utils/zodiacFromDate';
+import { displayCalendarDay, profileCalendarDay, normalizeIncomingBirthDate } from '../utils/profileBirthDate';
 import { RootStackParamList } from '../types/navigation';
 
 const PURPLE = '#5f3d9f';
@@ -18,14 +20,14 @@ const YELLOW = '#e7a96a';
 
 export default function RisingCalcScreen() {
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
-  const [birthDate, setBirthDate] = useState(new Date(1996, 4, 15));
+  const [birthDate, setBirthDate] = useState('1996-05-15');
   const [birthTime, setBirthTime] = useState(new Date(1996, 4, 15, 12, 0));
   const [hasProfileBirthDate, setHasProfileBirthDate] = useState(false);
   const [isTimeKnown, setIsTimeKnown] = useState(true);
   const [selectedCity, setSelectedCity] = useState('İstanbul');
   const [dateOpen, setDateOpen] = useState(false);
   const [timeOpen, setTimeOpen] = useState(false);
-  const [tempDate, setTempDate] = useState(birthDate);
+  const [tempDate, setTempDate] = useState(new Date(1996, 4, 15));
   const [tempTime, setTempTime] = useState(birthTime);
   const [loading, setLoading] = useState(false);
   const [result, setResult] = useState<{
@@ -38,19 +40,33 @@ export default function RisingCalcScreen() {
   } | null>(null);
   const [alertVisible, setAlertVisible] = useState(false);
   const [alertMessage, setAlertMessage] = useState('');
+  const [showStory, setShowStory] = useState(false);
 
-  useEffect(() => {
+  useFocusEffect(useCallback(() => {
+    let active = true;
     getProfile()
       .then(p => {
-        const parsed = parseProfileDate(p?.birthDate);
+        if (!active) return;
+        const profileBirthDate = normalizeIncomingBirthDate(p?.birthDate);
+        const parsed = parseProfileDate(profileBirthDate);
         if (parsed) {
-          setBirthDate(parsed);
+          setBirthDate(profileCalendarDay(profileBirthDate));
           setTempDate(parsed);
           setHasProfileBirthDate(true);
         }
+        const time = profileBirthDate.match(/T(\d{2}):(\d{2})/);
+        if (time) {
+          const date = new Date();
+          date.setHours(Number(time[1]), Number(time[2]), 0, 0);
+          setBirthTime(date);
+        }
+        if (p?.birthCity && cityData.some(city => city.il === p.birthCity)) {
+          setSelectedCity(p.birthCity);
+        }
       })
       .catch(() => {});
-  }, []);
+    return () => { active = false; };
+  }, []));
 
   const cityList = cityData.map(c => ({ label: c.il, value: c.il }));
 
@@ -83,7 +99,7 @@ export default function RisingCalcScreen() {
         <ScrollView contentContainerStyle={styles.container}>
           <View style={styles.titleBox}>
             <Text style={styles.title}>Ücretsiz Yükselen & Ay Burcu</Text>
-            <View style={styles.titleLine} />
+
             <Text style={styles.subtitle}>
               Doğum bilgilerini girerek Güneş, Ay ve Yükselen burcunu anında öğren.
             </Text>
@@ -99,8 +115,8 @@ export default function RisingCalcScreen() {
             )}
 
             <Text style={styles.label}>Doğum Tarihi</Text>
-            <TouchableOpacity style={styles.btnInput} onPress={() => { setTempDate(birthDate); setDateOpen(true); }}>
-              <Text style={styles.btnInputText}>{birthDate.toLocaleDateString('tr-TR')}</Text>
+            <TouchableOpacity style={styles.btnInput} onPress={() => { setTempDate(parseProfileDate(birthDate) || new Date()); setDateOpen(true); }}>
+              <Text style={styles.btnInputText}>{displayCalendarDay(birthDate)}</Text>
             </TouchableOpacity>
 
             <View style={styles.rowBetween}>
@@ -141,6 +157,13 @@ export default function RisingCalcScreen() {
                 </Text>
 
                 <TouchableOpacity
+                  style={styles.storyBtn}
+                  onPress={() => setShowStory(true)}
+                >
+                  <Text style={styles.storyBtnText}>Büyük Üçlü Story Kartı Paylaş (9:16)</Text>
+                </TouchableOpacity>
+
+                <TouchableOpacity
                   style={styles.ctaBtn}
                   onPress={() => navigation.navigate('Commentator', { fortuneName: 'Yıldız Haritası' })}
                 >
@@ -169,7 +192,7 @@ export default function RisingCalcScreen() {
               <TouchableOpacity style={styles.pickerCancel} onPress={() => setDateOpen(false)}>
                 <Text style={styles.pickerBtnText}>İptal</Text>
               </TouchableOpacity>
-              <TouchableOpacity style={styles.pickerConfirm} onPress={() => { setBirthDate(tempDate); setDateOpen(false); }}>
+              <TouchableOpacity style={styles.pickerConfirm} onPress={() => { setBirthDate(formatCalendarDate(tempDate)); setDateOpen(false); }}>
                 <Text style={styles.pickerBtnText}>Tamam</Text>
               </TouchableOpacity>
             </View>
@@ -203,24 +226,31 @@ export default function RisingCalcScreen() {
 
       <Loader visible={loading} />
       <SweetAlert visible={alertVisible} message={alertMessage} onClose={() => setAlertVisible(false)} />
+      <StoryCardModal
+        visible={showStory}
+        onClose={() => setShowStory(false)}
+        data={
+          result
+            ? {
+                variant: 'bigthree',
+                sunSign: result.sunSign,
+                sunDegree: result.sunDegree,
+                moonSign: result.moonSign,
+                moonDegree: result.moonDegree,
+                risingSign: result.risingSign,
+                risingDegree: result.risingDegree,
+              }
+            : null
+        }
+      />
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   container: { padding: 16, paddingBottom: 32 },
-  titleBox: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 16,
-    padding: 16,
-    marginBottom: 12,
-    borderWidth: 1,
-    borderColor: '#E7DBFA',
-    alignItems: 'center',
-    elevation: 2,
-  },
-  title: { fontSize: 20, fontWeight: '700', color: PURPLE, textAlign: 'center' },
-  titleLine: { width: 60, height: 3, backgroundColor: YELLOW, borderRadius: 2, marginVertical: 8 },
+  titleBox: { marginBottom: 12 },
+  title: { fontSize: 18, fontWeight: 'bold', color: '#e7a96a', marginBottom: 12, backgroundColor: '#FAEFE6', padding: 10, textAlign: 'center', borderRadius: 8, elevation: 1 },
   subtitle: { fontSize: 13, color: '#4c3b66', textAlign: 'center' },
   card: {
     backgroundColor: '#FFFFFF',
@@ -263,6 +293,14 @@ const styles = StyleSheet.create({
     borderColor: '#D8C8F2',
   },
   resItem: { color: PURPLE, fontSize: 14, fontWeight: '700', marginBottom: 8 },
+  storyBtn: {
+    marginTop: 8,
+    backgroundColor: PURPLE,
+    borderRadius: 10,
+    paddingVertical: 11,
+    alignItems: 'center',
+  },
+  storyBtnText: { color: '#FFFFFF', fontWeight: '700', fontSize: 13 },
   ctaBtn: { marginTop: 10, backgroundColor: YELLOW, borderRadius: 10, paddingVertical: 12, alignItems: 'center' },
   ctaText: { color: '#FFFFFF', fontWeight: '700', fontSize: 13 },
   pickerBackdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.45)', justifyContent: 'center', alignItems: 'center' },

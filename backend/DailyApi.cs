@@ -6,14 +6,47 @@ using Npgsql;
 
 internal static class DailyApi
 {
+    private static readonly SemaphoreSlim[] SkyLocks = Enumerable.Range(0, 64).Select(_ => new SemaphoreSlim(1, 1)).ToArray();
+    private static readonly ConcurrentDictionary<string, DateTime> SkyRetryAfter = new();
+    private sealed record SkyLocation(double Latitude, double Longitude);
     private static readonly CultureInfo TrCulture = CultureInfo.GetCultureInfo("tr-TR");
 
     private sealed record DailyAiOutput(string? Title, string? Message, string? Motto);
-    private sealed record ConfessionSession(Guid AccountId, int RemainingMessages, DateTime ExpiresAtUtc);
+    private sealed class ConfessionSession(Guid accountId, int remainingMessages, DateTime expiresAtUtc)
+    {
+        public Guid AccountId { get; } = accountId;
+        public DateTime ExpiresAtUtc { get; } = expiresAtUtc;
+        public int RemainingMessages = remainingMessages;
+        public int Packages;
+        public SemaphoreSlim PurchaseLock { get; } = new(1);
+    }
     private static readonly ConcurrentDictionary<Guid, ConfessionSession> ConfessionSessions = new();
+    private sealed record PendulumReceipt(string Fingerprint, PendulumAiResponse Answer, bool Paid, long? Available, DateTime Expires);
+    private static readonly ConcurrentDictionary<string, PendulumReceipt> PendulumReceipts = new();
+    private static readonly SemaphoreSlim[] PendulumLocks = Enumerable.Range(0, 64).Select(_ => new SemaphoreSlim(1, 1)).ToArray();
+
+    private static async Task ExpirePendulumReceipt(string key, PendulumReceipt receipt)
+    {
+        await Task.Delay(TimeSpan.FromMinutes(2));
+        ((ICollection<KeyValuePair<string, PendulumReceipt>>)PendulumReceipts).Remove(new(key, receipt));
+    }
 
     public static void MapDaily(this WebApplication app)
     {
+        app.MapGet("/api/v1/sky/comets", async (IHttpClientFactory clientFactory, CancellationToken ct) =>
+            Results.Ok(await CometEphemeris.GetAsync(clientFactory, ct)));
+        app.MapPost("/api/v1/sky/positions", (SkyLocation location) =>
+        {
+            try
+            {
+                var now = DateTime.UtcNow;
+                return Results.Ok(new { at = now, planets = AstroChart.CalculateSkyPositions(now, location.Latitude, location.Longitude) });
+            }
+            catch (ArgumentException)
+            {
+                return Results.BadRequest(new { code = "invalid_location" });
+            }
+        });
         app.MapGet("/api/v1/daily/{kind}", async (string kind, string? locale,
             HttpContext context, NpgsqlDataSource db, CancellationToken ct) =>
         {
@@ -164,6 +197,38 @@ internal static class DailyApi
             });
         });
 
+        app.MapGet("/api/v1/daily/sky/interpretation", async (string sign, string body, NpgsqlDataSource db, CancellationToken ct) =>
+        {
+            var slug = NormalizeSignSlug(sign);
+            var bodies = new[] { "Sun", "Moon", "Mercury", "Venus", "Mars", "Jupiter", "Saturn", "Uranus", "Neptune" };
+            var canonical = bodies.FirstOrDefault(value => value.Equals(body, StringComparison.OrdinalIgnoreCase));
+            if (slug is null || canonical is null) return Results.BadRequest();
+            var today = await GetIstanbulToday(db, ct);
+            var key = $"sky_sign_{slug}_{canonical.ToLowerInvariant()}";
+            var gate = SkyLocks[SHA256.HashData(Encoding.UTF8.GetBytes(key))[0] % SkyLocks.Length];
+            await gate.WaitAsync(ct);
+            try
+            {
+                var cached = await GetCachedDailyContent(db, key, today, "tr", ct);
+                if (string.IsNullOrWhiteSpace(cached))
+                {
+                    if (SkyRetryAfter.TryGetValue(key, out var retryAfter) && retryAfter > DateTime.UtcNow) return Results.StatusCode(503);
+                    SkyRetryAfter[key] = DateTime.UtcNow.AddMinutes(2);
+                    var sky = AstroChart.CalculateLiveSky(DateTime.UtcNow);
+                    var position = sky.Planets.FirstOrDefault(p => p.Body == canonical);
+                    if (position is null) return Results.StatusCode(503);
+                    var context = $"Tarih: {today:yyyy-MM-dd}; Güneş burcu: {SignSlugToTr[slug]}; Gökcismi: {position.BodyTr}; bulunduğu burç: {position.Sign}; derece: {position.Degree}; retro: {position.Retrograde}; Ay fazı: {sky.MoonPhaseName}; Ay burcu: {sky.MoonSign}.";
+                    var generated = await RequestDailyAi(db, "sky_sign", context, "tr", TimeSpan.FromSeconds(20), ct);
+                    cached = generated?.Message?.Trim();
+                    if (string.IsNullOrWhiteSpace(cached)) return Results.StatusCode(503);
+                    await UpsertDailyContent(db, key, today, "tr", cached, ct);
+                    SkyRetryAfter.TryRemove(key, out _);
+                }
+                return Results.Ok(new { day = today, sign = slug, body = canonical, message = cached });
+            }
+            finally { gate.Release(); }
+        });
+
         app.MapGet("/api/v1/daily/sky", async (HttpContext context, NpgsqlDataSource db, CancellationToken ct) =>
         {
             var sky = AstroChart.CalculateLiveSky(DateTime.UtcNow);
@@ -193,6 +258,8 @@ internal static class DailyApi
                 ["Mars"] = lines.GetValueOrDefault("MARS") ?? "Mars günlük hedeflerinde kararlılık ve harekete geçme gücü veriyor.",
                 ["Jupiter"] = lines.GetValueOrDefault("JUPITER") ?? "Jüpiter fırsatları büyütme ve iyimser bakış açısı kazandırma etkisinde.",
                 ["Saturn"] = lines.GetValueOrDefault("SATURN") ?? "Satürn sabır, düzen ve uzun vadeli adımlara sağlamlık katıyor.",
+                ["Uranus"] = "Uranüs astrolojide değişim, özgürleşme ve yeniliklerle ilişkilendirilir.",
+                ["Neptune"] = "Neptün astrolojide hayal gücü, sezgi ve ilhamla ilişkilendirilir.",
             };
 
             return Results.Ok(new
@@ -286,27 +353,49 @@ internal static class DailyApi
             var sB = NormalizeSignSlug(b);
             if (sA is null || sB is null) return Results.BadRequest();
 
-            var ordered = string.CompareOrdinal(sA, sB) <= 0 ? (sA, sB) : (sB, sA);
-            var key = $"compat_{ordered.Item1}_{ordered.Item2}";
             var today = await GetIstanbulToday(db, ct);
+            var calc = MiniCompatibilityScorer.Calculate(sA, sB, today);
+            var key = $"compat_v3_{calc.CanonicalA}_{calc.CanonicalB}";
 
-            var raw = await GetCachedDailyContent(db, key, today, "tr", ct);
-            if (string.IsNullOrWhiteSpace(raw))
+            var summary = await GetCachedDailyContent(db, key, today, "tr", ct);
+            if (string.IsNullOrWhiteSpace(summary))
             {
-                var pairLabel = $"{SignSlugToTr[sA]} ve {SignSlugToTr[sB]}";
-                var ai = await RequestDailyAi(db, "mini_compat", pairLabel, "tr", TimeSpan.FromSeconds(10), ct);
-                if (!string.IsNullOrWhiteSpace(ai?.Message))
+                var gate = SkyLocks[Math.Abs(key.GetHashCode()) % SkyLocks.Length];
+                await gate.WaitAsync(ct);
+                try
                 {
-                    raw = ai.Message.Trim();
-                    await UpsertDailyContent(db, key, today, "tr", raw, ct);
+                    summary = await GetCachedDailyContent(db, key, today, "tr", ct);
+                    if (string.IsNullOrWhiteSpace(summary))
+                    {
+                        var positions = string.Join(", ", calc.Sky.Planets.Select(p => $"{p.BodyTr}: {p.Sign} {p.Degree}°{(p.Retrograde ? " (Retro)" : "")}"));
+                        var factorText = string.Join(" | ", calc.ActiveFactorsTr);
+                        var promptParam =
+                            $"{calc.SignATr} ve {calc.SignBTr}; İstanbul günü: {today:yyyy-MM-dd}; Hesaplanan uyum puanı: %{calc.Score}; " +
+                            $"Ay fazı: {calc.Sky.MoonPhaseName}; Konumlar: {positions}; " +
+                            $"Öne çıkan astrolojik etkenler: {factorText}";
+                        var ai = await RequestDailyAi(db, "mini_compat", promptParam, "tr", TimeSpan.FromSeconds(12), ct);
+                        if (!string.IsNullOrWhiteSpace(ai?.Message))
+                        {
+                            var lines = ParseKeyLines(ai.Message);
+                            var candidate = lines.GetValueOrDefault("YORUM") ?? ai.Message.Trim();
+                            if (!string.IsNullOrWhiteSpace(candidate))
+                            {
+                                summary = candidate.Trim();
+                                await UpsertDailyContent(db, key, today, "tr", summary, ct);
+                            }
+                        }
+                    }
                 }
+                finally { gate.Release(); }
             }
 
-            var lines = ParseKeyLines(raw);
-            var score = int.TryParse(lines.GetValueOrDefault("PUAN")?.Trim(), out var parsed) ? Math.Clamp(parsed, 55, 99) : 82;
-            var summary = lines.GetValueOrDefault("YORUM") ?? $"{SignSlugToTr[sA]} ile {SignSlugToTr[sB]} arasında bugün karşılıklı anlayış ve sıcak bir çekim enerjisi var.";
-
-            return Results.Ok(new { signA = sA, signB = sB, score, summary });
+            return Results.Ok(new
+            {
+                signA = sA,
+                signB = sB,
+                score = calc.Score,
+                summary = !string.IsNullOrWhiteSpace(summary) ? summary : calc.FallbackSummaryTr
+            });
         });
 
         app.MapGet("/api/v1/daily/checkin", async (HttpContext context, NpgsqlDataSource db, CancellationToken ct) =>
@@ -351,77 +440,106 @@ internal static class DailyApi
             });
         });
 
-        app.MapPost("/api/v1/daily/pendulum", async (PendulumInput? input, HttpContext context, NpgsqlDataSource db, CancellationToken ct) =>
+        app.MapGet("/api/v1/daily/pendulum/status", async (HttpContext context, NpgsqlDataSource db, CancellationToken ct) =>
         {
-            var useAmethyst = input?.UseAmethyst == true;
-            var usedFree = false;
-            long? remainingAvailable = null;
+            var actorKey = await ResolveIntentionActorKey(context, db, ct);
+            await using var status = db.CreateCommand("SELECT app.pendulum_free_available($1, now())");
+            status.Parameters.AddWithValue(actorKey);
+            context.Response.Headers.CacheControl = "no-store";
+            return Results.Ok(new { freeAvailable = (bool)(await status.ExecuteScalarAsync(ct))! });
+        });
 
-            if (!useAmethyst)
-            {
-                var actorKey = await ResolveIntentionActorKey(context, db, ct);
-                await using var cmd = db.CreateCommand("SELECT app.consume_pendulum_free($1, now())");
-                cmd.Parameters.AddWithValue(actorKey);
-                usedFree = await cmd.ExecuteScalarAsync(ct) is true;
-                if (!usedFree)
-                {
-                    return Results.Json(
-                        new
-                        {
-                            needsPayment = true,
-                            cost = 5,
-                            message = "Bugünkü ücretsiz sarkaç hakkını kullandın. 5 Ametist karşılığında tekrar sorabilirsin."
-                        },
-                        statusCode: 402);
-                }
-            }
-            else
+        app.MapPost("/api/v1/daily/pendulum", async (PendulumInput? input, HttpContext context, NpgsqlDataSource db, IHttpClientFactory clients, IConfiguration config, CancellationToken ct) =>
+        {
+            var question = (input?.Question ?? "").Trim();
+            if (question.Length > 500) return Results.BadRequest(new { message = "Sorun en fazla 500 karakter olabilir." });
+            if (PendulumAi.IsExplicitlyOutOfScope(question))
+                return Results.UnprocessableEntity(new { code = "out_of_scope", message = "Aşk, ilişkiler, iş, eğitim ve günlük hayatınla ilgili bir soru sorabilirsin." });
+            var paid = input?.UseAmethyst == true;
+            var actorKey = await ResolveIntentionActorKey(context, db, ct);
+            Guid? accountId = null;
+            if (paid)
             {
                 var token = AuthSession.TokenHash(context);
                 if (token is null) return Results.Unauthorized();
-                await using var chargeCmd = db.CreateCommand($"""
-                    SELECT c.charged, c.available
-                    FROM ({AuthSession.Query}) s
-                    CROSS JOIN LATERAL app.charge_feature_amethyst(s.account_id, 5, 'pendulum') c
-                    """);
-                chargeCmd.Parameters.AddWithValue(token);
-                await using var reader = await chargeCmd.ExecuteReaderAsync(ct);
-                if (!await reader.ReadAsync(ct)) return Results.Unauthorized();
-                var charged = reader.GetBoolean(0);
-                remainingAvailable = reader.GetInt64(1);
-                if (!charged)
-                {
-                    return Results.Json(
-                        new
-                        {
-                            needsPayment = true,
-                            insufficientBalance = true,
-                            cost = 5,
-                            message = "Yetersiz Ametist bakiyesi. Ek sarkaç sorusu için 5 Ametist gereklidir."
-                        },
-                        statusCode: 402);
-                }
+                await using var account = db.CreateCommand($"SELECT s.account_id FROM ({AuthSession.Query}) s");
+                account.Parameters.AddWithValue(token);
+                if (await account.ExecuteScalarAsync(ct) is not Guid id) return Results.Unauthorized();
+                accountId = id;
             }
 
-            var outcomes = new[]
+            var requestId = input?.RequestId ?? Guid.NewGuid();
+            var receiptKey = actorKey + ":" + requestId.ToString("N");
+            var fingerprint = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes((paid ? "1:" : "0:") + question)));
+            var requestLock = PendulumLocks[SHA256.HashData(Encoding.UTF8.GetBytes(receiptKey))[0] % PendulumLocks.Length];
+            await requestLock.WaitAsync(ct);
+            try
             {
-                ("Evet", "Enerji şu an senin lehine akıyor; kalbindeki niyete güvenerek adım atabilirsin."),
-                ("Kesinlikle Evet", "Güçlü bir onay sinyali var. Kararsızlığı bırakıp netleşme zamanı."),
-                ("Hayır", "Şu aşamada zorlamak yerine geri çekilip resmi uzaktan izlemek seni koruyacak."),
-                ("Şimdi Değil", "Koşullar henüz olgunlaşmadı; biraz sabırla daha doğru bir fırsat kapısı açılacak."),
-                ("İç Sesini Dinle", "Yanıt dışarıdaki işaretlerden çok kendi hissettiğin ilk seste saklı."),
-                ("Akışa Güven", "Kontrol etmeye çalışmayı bıraktığında düğüm kendiliğinden çözülecek.")
-            };
-            var pick = outcomes[RandomNumberGenerator.GetInt32(outcomes.Length)];
-            return Results.Ok(new
-            {
-                answer = pick.Item1,
-                guidance = pick.Item2,
-                usedFree,
-                charged = usedFree ? 0 : 5,
-                available = remainingAvailable
-            });
-        });
+                foreach (var entry in PendulumReceipts)
+                    if (entry.Value.Expires <= DateTime.UtcNow) PendulumReceipts.TryRemove(entry.Key, out _);
+                await using (var prior = db.CreateCommand("SELECT app.pendulum_operation_exists($1, $2)"))
+                {
+                    prior.Parameters.AddWithValue(actorKey);
+                    prior.Parameters.AddWithValue(requestId);
+                    if (await prior.ExecuteScalarAsync(ct) is true)
+                    {
+                        if (!PendulumReceipts.TryGetValue(receiptKey, out var receipt) || receipt.Fingerprint != fingerprint)
+                            return Results.Conflict(new { code = "result_expired", message = "Önceki işlem tamamlandı ancak tek seferlik sonuca artık ulaşılamıyor. Yeniden sormak yeni hak kullanabilir." });
+                        return Results.Ok(new { answer = receipt.Answer.Answer, guidance = receipt.Answer.Guidance,
+                            usedFree = !receipt.Paid, charged = receipt.Paid ? 5 : 0, available = receipt.Available });
+                    }
+                }
+
+                var secret = config["Pendulum:Secret"];
+                var url = config["Pendulum:Url"];
+                if (string.IsNullOrWhiteSpace(secret) || string.IsNullOrWhiteSpace(url))
+                    return Results.Json(new { message = "Sarkaç şu anda kullanılamıyor. Lütfen tekrar dene." }, statusCode: 503);
+
+                PendulumAiResponse? answer;
+                try
+                {
+                    using var client = clients.CreateClient();
+                    using var request = new HttpRequestMessage(HttpMethod.Post, url);
+                    request.Headers.Add("X-Faleyna-Internal", secret);
+                    request.Content = System.Net.Http.Json.JsonContent.Create(new PendulumAiRequest(question));
+                    using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                    timeout.CancelAfter(TimeSpan.FromSeconds(18));
+                    using var response = await client.SendAsync(request, timeout.Token);
+                    if (!response.IsSuccessStatusCode) return Results.Json(new { message = "Sarkaç yanıtı alınamadı. Lütfen tekrar dene." }, statusCode: 503);
+                    answer = await System.Net.Http.Json.HttpContentJsonExtensions.ReadFromJsonAsync<PendulumAiResponse>(response.Content, cancellationToken: timeout.Token);
+                }
+                catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException or System.Text.Json.JsonException)
+                {
+                    return Results.Json(new { message = "Sarkaç yanıtı alınamadı. Lütfen tekrar dene." }, statusCode: 503);
+                }
+
+                if (answer is null || string.IsNullOrWhiteSpace(answer.Guidance))
+                    return Results.Json(new { message = "Sarkaç yanıtı alınamadı. Lütfen tekrar dene." }, statusCode: 503);
+                if (answer.Answer == "KAPSAM_DISI")
+                    return Results.UnprocessableEntity(new { code = "out_of_scope", message = "Aşk, ilişkiler, iş, eğitim ve günlük hayatınla ilgili bir soru sorabilirsin." });
+
+                await using var settle = db.CreateCommand("SELECT status, available FROM app.settle_pendulum($1, $2, $3, $4)");
+                settle.Parameters.AddWithValue(actorKey);
+                settle.Parameters.Add(new NpgsqlParameter { NpgsqlDbType = NpgsqlTypes.NpgsqlDbType.Uuid, Value = (object?)accountId ?? DBNull.Value });
+                settle.Parameters.AddWithValue(requestId);
+                settle.Parameters.AddWithValue(paid);
+                await using var reader = await settle.ExecuteReaderAsync(ct);
+                if (!await reader.ReadAsync(ct)) return Results.StatusCode(503);
+                var status = reader.GetString(0);
+                if (status == "unauthorized") return Results.Unauthorized();
+                if (status is "payment_required" or "insufficient")
+                    return Results.Json(new { needsPayment = true, insufficientBalance = status == "insufficient", cost = 5,
+                        message = status == "insufficient" ? "Yetersiz Ametist bakiyesi." : "Bugünkü ücretsiz sarkaç hakkını kullandın. 5 Ametist karşılığında tekrar sorabilirsin." }, statusCode: 402);
+                if (status != "ok") return Results.StatusCode(503);
+                var available = reader.IsDBNull(1) ? (long?)null : reader.GetInt64(1);
+                var newReceipt = new PendulumReceipt(fingerprint, answer, paid, available, DateTime.UtcNow.AddMinutes(2));
+                PendulumReceipts[receiptKey] = newReceipt;
+                _ = ExpirePendulumReceipt(receiptKey, newReceipt);
+                return Results.Ok(new { answer = answer.Answer, guidance = answer.Guidance, usedFree = !paid,
+                    charged = paid ? 5 : 0, available });
+            }
+            finally { requestLock.Release(); }
+        }).RequireRateLimiting("chart");
 
         app.MapPost("/api/v1/daily/confession/start", async (HttpContext context, NpgsqlDataSource db, CancellationToken ct) =>
         {
@@ -468,7 +586,36 @@ internal static class DailyApi
             return Results.Ok(new { sessionId, remainingMessages = 10, available });
         });
 
-        app.MapPost("/api/v1/daily/confession/message", async (ConfessionMessageInput input, HttpContext context, NpgsqlDataSource db, CancellationToken ct) =>
+        app.MapPost("/api/v1/daily/confession/{id:guid}/extend/{package:int}", async (Guid id, int package, HttpContext context, NpgsqlDataSource db, CancellationToken ct) =>
+        {
+            var token = AuthSession.TokenHash(context);
+            if (token is null) return Results.Unauthorized();
+            await using var auth = db.CreateCommand($"SELECT s.account_id FROM ({AuthSession.Query}) s");
+            auth.Parameters.AddWithValue(token);
+            if (await auth.ExecuteScalarAsync(ct) is not Guid actor) return Results.Unauthorized();
+            if (!ConfessionSessions.TryGetValue(id, out var session) || session.AccountId != actor)
+                return Results.StatusCode(410);
+            await session.PurchaseLock.WaitAsync(ct);
+            try
+            {
+                if (session.ExpiresAtUtc <= DateTime.UtcNow || !ConfessionSessions.ContainsKey(id))
+                    return Results.StatusCode(410);
+                if (package < 1 || package > session.Packages + 1) return Results.BadRequest();
+                if (package == session.Packages + 1)
+                {
+                    await using var charge = db.CreateCommand("SELECT charged FROM app.charge_feature_amethyst($1, 10, 'confession_extension')");
+                    charge.Parameters.AddWithValue(actor);
+                    if (await charge.ExecuteScalarAsync(CancellationToken.None) is not true)
+                        return Results.Json(new { message = "Ek paket için 10 Ametist gerekiyor." }, statusCode: 402);
+                    Interlocked.Add(ref session.RemainingMessages, 5);
+                    session.Packages = package;
+                }
+                return Results.Ok(new { remainingMessages = Volatile.Read(ref session.RemainingMessages) });
+            }
+            finally { session.PurchaseLock.Release(); }
+        });
+
+        app.MapPost("/api/v1/daily/confession/message", async (ConfessionMessageInput input, HttpContext context, NpgsqlDataSource db, IConfiguration config, IHttpClientFactory clients, CancellationToken ct) =>
         {
             var token = AuthSession.TokenHash(context);
             if (token is null) return Results.Unauthorized();
@@ -491,28 +638,52 @@ internal static class DailyApi
             if (string.IsNullOrWhiteSpace(userMsg) || userMsg.Length > 1200)
                 return Results.BadRequest(new { message = "Lütfen 1-1200 karakter arası bir mesaj yazın." });
 
-            var nextRemaining = sess.RemainingMessages - 1;
-            if (nextRemaining <= 0) ConfessionSessions.TryRemove(input.SessionId, out _);
-            else ConfessionSessions[input.SessionId] = sess with { RemainingMessages = nextRemaining };
-
-            if (IsOutOfScopeConfession(userMsg))
+            int previous;
+            do
             {
-                return Results.Ok(new
+                previous = Volatile.Read(ref sess.RemainingMessages);
+                if (previous <= 0) return Results.Conflict();
+            } while (Interlocked.CompareExchange(ref sess.RemainingMessages, previous - 1, previous) != previous);
+
+            try
+            {
+                if (IsOutOfScopeConfession(userMsg))
                 {
-                    reply = "Üzgünüm, burada yalnızca duyguların, ilişkilerin ve günlük yaşam kararların üzerine sohbet edip bakış açısı paylaşabiliyorum.",
-                    remainingMessages = nextRemaining
-                });
+                    return Results.Ok(new
+                    {
+                        reply = "Üzgünüm, burada yalnızca duyguların, ilişkilerin ve günlük yaşam kararların üzerine sohbet edip bakış açısı paylaşabiliyorum.",
+                        remainingMessages = Volatile.Read(ref sess.RemainingMessages)
+                    });
+                }
+
+                var trimmedContext = (input.Context ?? "").Trim();
+                if (trimmedContext.Length > 3600)
+                    trimmedContext = trimmedContext[^3600..];
+                var recentContext = string.IsNullOrWhiteSpace(trimmedContext)
+                    ? userMsg
+                    : $"Önceki bağlam:\n{trimmedContext}\n\nSon mesaj:\n{userMsg}";
+
+                var reply = await RequestConfessionReplyWithRetryAsync(db, config, clients, recentContext, ct);
+                if (string.IsNullOrWhiteSpace(reply))
+                {
+                    var restored = Interlocked.Increment(ref sess.RemainingMessages);
+                    return Results.Json(
+                        new
+                        {
+                            error = "ai_unavailable",
+                            message = "Şu an yanıt oluşturulamadı; mesaj hakkın düşülmedi. Lütfen tekrar gönder.",
+                            remainingMessages = restored
+                        },
+                        statusCode: 503);
+                }
+
+                return Results.Ok(new { reply, remainingMessages = Volatile.Read(ref sess.RemainingMessages) });
             }
-
-            var recentContext = string.IsNullOrWhiteSpace(input.Context)
-                ? userMsg
-                : $"Önceki bağlam:\n{input.Context.Trim()}\n\nSon mesaj:\n{userMsg}";
-            var ai = await RequestDailyAi(db, "confession", recentContext, "tr", TimeSpan.FromSeconds(14), ct);
-            var reply = string.IsNullOrWhiteSpace(ai?.Message)
-                ? "Seni dikkatle dinliyorum; bazen duygularımızı yüksek sesle ifade etmek bile yükü hafifletir. Şu an en çok ne hissettiğini biraz daha açmak ister misin?"
-                : ai.Message.Trim();
-
-            return Results.Ok(new { reply, remainingMessages = nextRemaining });
+            catch
+            {
+                Interlocked.Increment(ref sess.RemainingMessages);
+                throw;
+            }
         });
 
         app.MapDelete("/api/v1/daily/confession/{id:guid}", (Guid id) =>
@@ -533,10 +704,47 @@ internal static class DailyApi
             }
             return Results.Ok(items);
         });
+
+        app.MapGet("/api/v1/notifications/preferences", async (HttpContext context, NpgsqlDataSource db, CancellationToken ct) =>
+        {
+            var token = AuthSession.TokenHash(context);
+            if (token is null) return Results.Unauthorized();
+            await using var cmd = db.CreateCommand($"""
+                SELECT p.proactive_enabled, p.sun_sign
+                FROM ({AuthSession.Query}) s
+                CROSS JOIN LATERAL app.get_notification_preference(s.account_id) p
+                """);
+            cmd.Parameters.AddWithValue(token);
+            await using var reader = await cmd.ExecuteReaderAsync(ct);
+            if (!await reader.ReadAsync(ct)) return Results.Unauthorized();
+            return Results.Ok(new
+            {
+                proactiveEnabled = reader.GetBoolean(0),
+                sunSign = reader.IsDBNull(1) ? null : reader.GetString(1)
+            });
+        });
+
+        app.MapPut("/api/v1/notifications/preferences", async (NotificationPrefInput input, HttpContext context, NpgsqlDataSource db, CancellationToken ct) =>
+        {
+            var token = AuthSession.TokenHash(context);
+            if (token is null) return Results.Unauthorized();
+            var cleanSign = NormalizeSignSlug(input.SunSign);
+            await using var cmd = db.CreateCommand($"""
+                SELECT app.set_notification_preference(s.account_id, $2, $3)
+                FROM ({AuthSession.Query}) s
+                """);
+            cmd.Parameters.AddWithValue(token);
+            cmd.Parameters.AddWithValue((object?)input.ProactiveEnabled ?? DBNull.Value);
+            cmd.Parameters.AddWithValue((object?)cleanSign ?? DBNull.Value);
+            var updated = await cmd.ExecuteScalarAsync(ct);
+            if (updated is null) return Results.Unauthorized();
+            return Results.Ok(new { updated = true });
+        });
     }
 
-    internal sealed record PendulumInput(string? Question, bool UseAmethyst = false);
+    internal sealed record PendulumInput(string? Question, bool UseAmethyst = false, Guid? RequestId = null);
     internal sealed record ConfessionMessageInput(Guid SessionId, string Message, string? Context);
+    internal sealed record NotificationPrefInput(bool? ProactiveEnabled, string? SunSign);
 
     private static bool IsOutOfScopeConfession(string msg)
     {
@@ -634,6 +842,60 @@ internal static class DailyApi
             : context.Connection.RemoteIpAddress?.ToString() ?? "unknown";
         var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(rawIp)));
         return $"ip:{hash}";
+    }
+
+    private static async Task<string?> RequestConfessionReplyWithRetryAsync(
+        NpgsqlDataSource db,
+        IConfiguration config,
+        IHttpClientFactory clients,
+        string recentContext,
+        CancellationToken ct)
+    {
+        var secret = config["Pendulum:Secret"];
+        var configuredUrl = config["Confession:Url"];
+        if (string.IsNullOrWhiteSpace(configuredUrl))
+        {
+            var pendulumUrl = config["Pendulum:Url"];
+            if (!string.IsNullOrWhiteSpace(pendulumUrl) && pendulumUrl.EndsWith("/internal/pendulum", StringComparison.OrdinalIgnoreCase))
+                configuredUrl = pendulumUrl[..^"/internal/pendulum".Length] + "/internal/confession";
+        }
+
+        for (int attempt = 0; attempt < 2; attempt++)
+        {
+            if (attempt > 0)
+                await Task.Delay(350, ct);
+
+            if (!string.IsNullOrWhiteSpace(secret) && !string.IsNullOrWhiteSpace(configuredUrl))
+            {
+                try
+                {
+                    using var client = clients.CreateClient();
+                    using var req = new HttpRequestMessage(HttpMethod.Post, configuredUrl);
+                    req.Headers.Add("X-Faleyna-Internal", secret);
+                    req.Content = System.Net.Http.Json.JsonContent.Create(new ConfessionAiRequest(recentContext));
+                    using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                    timeout.CancelAfter(TimeSpan.FromSeconds(15));
+                    using var resp = await client.SendAsync(req, timeout.Token);
+                    if (resp.IsSuccessStatusCode)
+                    {
+                        var dto = await System.Net.Http.Json.HttpContentJsonExtensions.ReadFromJsonAsync<ConfessionAiResponse>(resp.Content, cancellationToken: timeout.Token);
+                        if (!string.IsNullOrWhiteSpace(dto?.Reply))
+                            return dto.Reply.Trim();
+                    }
+                }
+                catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException or System.Text.Json.JsonException)
+                {
+                    if (ct.IsCancellationRequested) throw;
+                }
+            }
+            else
+            {
+                var ai = await RequestDailyAi(db, "confession", recentContext, "tr", TimeSpan.FromSeconds(14), ct);
+                if (!string.IsNullOrWhiteSpace(ai?.Message))
+                    return ai.Message.Trim();
+            }
+        }
+        return null;
     }
 
     private static async Task<DailyAiOutput?> RequestDailyAi(

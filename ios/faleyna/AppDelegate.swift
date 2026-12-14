@@ -49,11 +49,36 @@ class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationCenterD
 
   func userNotificationCenter(
     _ center: UNUserNotificationCenter,
+    willPresent notification: UNNotification,
+    withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
+  ) {
+    if #available(iOS 14.0, *) {
+      completionHandler([.banner, .sound, .badge])
+    } else {
+      completionHandler([.alert, .sound, .badge])
+    }
+  }
+
+  func userNotificationCenter(
+    _ center: UNUserNotificationCenter,
     didReceive response: UNNotificationResponse,
     withCompletionHandler completionHandler: @escaping () -> Void
   ) {
-    if let readingId = response.notification.request.content.userInfo["readingId"] as? String,
-       let url = URL(string: "faleyna://reading/\(readingId)") {
+    let info = response.notification.request.content.userInfo
+    let kind = info["kind"] as? String ?? ""
+    let readingId = info["readingId"] as? String ?? ""
+    let targetPath: String
+    switch kind {
+    case "calendar":
+      targetPath = "calendar"
+    case "sky_event":
+      targetPath = "sky"
+    case "streak_rescue":
+      targetPath = "home"
+    default:
+      targetPath = readingId.isEmpty ? "home" : readingId
+    }
+    if let url = URL(string: "faleyna://reading/\(targetPath)") {
       _ = RCTLinkingManager.application(UIApplication.shared, open: url, options: [:])
     }
     completionHandler()

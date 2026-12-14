@@ -9,6 +9,7 @@ import {
   TouchableOpacity,
   Dimensions,
   TextInput,
+  ScrollView,
 } from 'react-native';
 import { RouteProp, useRoute } from '@react-navigation/native';
 import Layout from '../components/Layout';
@@ -19,6 +20,9 @@ import SweetAlert from '../components/SweetAlert';
 import { resolveAvatar } from '../utils/avatarResolver';
 import eventBus from '../utils/eventBus';
 import { RootStackParamList } from '../types/navigation';
+import { KATINA_CARDS } from '../assets/katinaCards';
+import { ANGEL_CARDS } from '../assets/angelCards';
+import PlayingCard, { playingCardName } from '../components/PlayingCard';
 
 type TarotCardSelectionRouteProp = RouteProp<RootStackParamList, 'TarotCardSelection'>;
 
@@ -33,9 +37,27 @@ const CARD_WIDTH = (SCREEN_WIDTH - H_PAD * 2 - GAP * (NUM_COLUMNS - 1)) / NUM_CO
 const BACK_IMAGE = require('../assets/images/tarot-back.webp');
 
 // Renkler
+const KATINA_NAMES: Record<string, string> = {
+  gamze: 'Gamze', saadet: 'Saadet', alyans: 'Alyans', kalp: 'Kalp', ay: 'Ay',
+  gunes: 'Güneş', yildiz: 'Yıldız', mektup: 'Mektup', anahtar: 'Anahtar', yol: 'Yol',
+  kapi: 'Kapı', ayna: 'Ayna', golge: 'Gölge', firtina: 'Fırtına', kugu: 'Kuğu',
+  cicek: 'Çiçek', kopru: 'Köprü', muhur: 'Mühür', bedel: 'Bedel', hazine: 'Hazine',
+  zaman: 'Zaman', kader: 'Kader', ruya: 'Rüya', vesile: 'Vesile',
+};
+const katinaName = (id: string) => KATINA_CARDS[id]?.name || KATINA_NAMES[id.split('-').pop() || ''] || id;
+
 const PURPLE = '#5f3d9f';
 const PURPLE_BG = 'rgba(95, 61, 159, 0.85)';
 const YELLOW = '#e7a96a';
+
+function shuffleCards<T>(items: T[]): T[] {
+  const shuffled = [...items];
+  for (let i = shuffled.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
+  }
+  return shuffled;
+}
 
 export default function TarotCardSelectionScreen() {
   const route = useRoute<TarotCardSelectionRouteProp>();
@@ -52,6 +74,8 @@ export default function TarotCardSelectionScreen() {
   const [loading, setLoading] = useState(true);
   const [tarotCards, setTarotCards] = useState<{ id: string; imageUrl: string }[]>([]);
   const [selectedCards, setSelectedCards] = useState<string[]>([]);
+  const [katinaCount, setKatinaCount] = useState<1 | 3 | 7>(1);
+  const cardCount = deckKind === 'katina' ? katinaCount : 3;
   const [showModal, setShowModal] = useState(false);        // Gönder modalı
   const [previewModal, setPreviewModal] = useState(false);  // Büyük önizleme modalı
   const [comment, setComment] = useState('');
@@ -66,7 +90,7 @@ export default function TarotCardSelectionScreen() {
     setShowModal(false);
     setPreviewModal(false);
     // Deste yeniden karılsın
-    setTarotCards(prev => [...prev].sort(() => Math.random() - 0.5));
+    setTarotCards(prev => shuffleCards(prev));
   };
 
   useEffect(() => {
@@ -75,18 +99,19 @@ export default function TarotCardSelectionScreen() {
         if (deckKind === 'tarot') {
           const res = await fortuneService.getTarotCards();
           if (res.success && Array.isArray(res.data)) {
-            setTarotCards(res.data.sort(() => Math.random() - 0.5));
+            setTarotCards(shuffleCards(res.data));
           }
         } else {
-          const cards = await fortuneService.getDeckCards(deckKind);
+          const cards = await fortuneService.getDeckCards(deckKind === 'katina' ? 'katina_v2' : deckKind);
           const frontImg =
             deckKind === 'katina' ? 'katina.png' : deckKind === 'iskambil' ? 'iskambil.png' : 'angel.png';
           setTarotCards(
-            cards.map(c => ({ id: c.code, imageUrl: frontImg })).sort(() => Math.random() - 0.5)
+            shuffleCards(cards.map(c => ({ id: c.code, imageUrl: frontImg })))
           );
         }
       } catch (e) {
-        // Silenterror(e);
+        setAlertMessage('Kartlar yüklenemedi. Bağlantını kontrol edip tekrar dene.');
+        setAlertVisible(true);
       } finally {
         setLoading(false);
       }
@@ -98,7 +123,7 @@ export default function TarotCardSelectionScreen() {
     setSelectedCards(prev =>
       prev.includes(id)
         ? prev.filter(c => c !== id)
-        : prev.length < 3
+        : prev.length < cardCount
         ? [...prev, id]
         : prev
     );
@@ -106,12 +131,12 @@ export default function TarotCardSelectionScreen() {
 
   const randomize = () => {
     const ids = tarotCards.map(c => c.id);
-    const chosen = [...ids].sort(() => Math.random() - 0.5).slice(0, 3);
+    const chosen = shuffleCards(ids).slice(0, cardCount);
     setSelectedCards(chosen);
   };
 
   const selectedData = useMemo(
-    () => tarotCards.filter(c => selectedCards.includes(c.id)),
+    () => selectedCards.map(id => tarotCards.find(c => c.id === id)).filter((card): card is { id: string; imageUrl: string } => !!card),
     [tarotCards, selectedCards]
   );
 
@@ -123,8 +148,8 @@ export default function TarotCardSelectionScreen() {
       setAlertVisible(true);
       return;
     }
-    if (selectedCards.length !== 3) {
-      setAlertMessage('Lütfen 3 kart seçin.');
+    if (selectedCards.length !== cardCount) {
+      setAlertMessage(`Lütfen ${cardCount} kart seçin.`);
       setAlertVisible(true);
       return;
     }
@@ -143,9 +168,10 @@ export default function TarotCardSelectionScreen() {
               advisorId,
               selectedCards: cardIdsAsString,
               intention: comment,
+              expectedAmount: deckKind === 'katina' ? Number(advisorPrice) + (cardCount === 3 ? 10 : cardCount === 7 ? 20 : 0) : undefined,
             });
 
-      setAlertMessage(res.success ? 'İsteğiniz alındı. Yorumunuz kısa sürde hazır olacak.' : res.message || 'Hata');
+      setAlertMessage(res.success ? 'İsteğin alındı. Yorumun en erken 5 dakika sonra hazır olacak.' : res.message || 'Hata');
       setAlertVisible(true);
 
       if (res.success) {
@@ -153,9 +179,8 @@ export default function TarotCardSelectionScreen() {
         resetForm();
         eventBus.emit('balanceGuncellendi', undefined);
       }
-    } catch (e) {
-      // Silenterror(e);
-      setAlertMessage('Tekrar deneyin.');
+    } catch (e: any) {
+      setAlertMessage(e?.message || 'İstek gönderilemedi. Tekrar deneyin.');
       setAlertVisible(true);
     } finally {
       setModalLoading(false);
@@ -166,7 +191,7 @@ export default function TarotCardSelectionScreen() {
 
   const deckTitle =
     deckKind === 'katina'
-      ? '3 Katina Kartı Seç'
+      ? `${cardCount} Katina Kartı Seç`
       : deckKind === 'iskambil'
       ? '3 İskambil Kartı Seç'
       : deckKind === 'angel'
@@ -175,7 +200,7 @@ export default function TarotCardSelectionScreen() {
 
   const deckBackImage =
     deckKind === 'katina'
-      ? require('../assets/images/katina-back.jpg')
+      ? BACK_IMAGE
       : deckKind === 'iskambil'
       ? require('../assets/images/iskambil-back.jpg')
       : deckKind === 'angel'
@@ -187,6 +212,17 @@ export default function TarotCardSelectionScreen() {
       <Layout showHeader showFooter>
         <View style={styles.container}>
           <Text style={styles.title}>{deckTitle}</Text>
+          {deckKind === 'katina' && (
+            <View style={styles.spreadRow}>
+              {([1, 3, 7] as const).map(count => (
+                <TouchableOpacity key={count} onPress={() => { setKatinaCount(count); setSelectedCards([]); }}
+                  style={[styles.spreadOption, katinaCount === count && styles.spreadSelected]}>
+                  <Text style={[styles.spreadText, katinaCount === count && styles.spreadSelectedText]}>{count} kart</Text>
+                  <Text style={[styles.spreadText, katinaCount === count && styles.spreadSelectedText]}>{Number(advisorPrice) + (count === 3 ? 10 : count === 7 ? 20 : 0)} Ametist</Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+          )}
 
           <FlatList
             data={tarotCards}
@@ -197,7 +233,7 @@ export default function TarotCardSelectionScreen() {
             extraData={selectedCards}
             renderItem={({ item }) => {
               const isSelected = selectedCards.includes(item.id);
-              const source = isSelected ? resolveAvatar(item.imageUrl) : deckBackImage;
+              const source = isSelected ? (deckKind === 'katina' ? KATINA_CARDS[item.id]?.image : deckKind === 'angel' ? ANGEL_CARDS[item.id]?.image : resolveAvatar(item.imageUrl)) : deckBackImage;
               const order = isSelected ? selectedCards.indexOf(item.id) + 1 : undefined;
 
               return (
@@ -206,12 +242,19 @@ export default function TarotCardSelectionScreen() {
                   onPress={() => toggleCard(item.id)}
                   activeOpacity={0.88}
                 >
-                  <Image
-                    key={isSelected ? `front-${item.id}` : `back-${item.id}`}
-                    source={source as any}
-                    defaultSource={deckBackImage}
-                    style={styles.image}
-                  />
+                  {deckKind === 'iskambil' && isSelected ? (
+                    <PlayingCard id={item.id} />
+                  ) : (
+                    <Image
+                      key={isSelected ? `front-${item.id}` : `back-${item.id}`}
+                      source={source as any}
+                      defaultSource={deckBackImage}
+                      style={[styles.image, (deckKind === 'katina' || deckKind === 'angel') && isSelected && styles.katinaImage, deckKind === 'angel' && isSelected && styles.angelImage]}
+                    />
+                  )}
+                  {(deckKind === 'katina' || deckKind === 'angel') && isSelected && (
+                    <View style={styles.katinaLabel}><Text style={styles.katinaLabelText} numberOfLines={2}>{deckKind === 'angel' ? ANGEL_CARDS[item.id]?.name : katinaName(item.id)}</Text></View>
+                  )}
                   {order && (
                     <View style={styles.badge}>
                       <Text style={styles.badgeText}>{order}</Text>
@@ -237,8 +280,8 @@ export default function TarotCardSelectionScreen() {
             </TouchableOpacity>
 
             <TouchableOpacity
-              style={[styles.btn, selectedCards.length !== 3 && styles.disabledBtn]}
-              disabled={selectedCards.length !== 3}
+              style={[styles.btn, selectedCards.length !== cardCount && styles.disabledBtn]}
+              disabled={selectedCards.length !== cardCount}
               onPress={() => setShowModal(true)}
               activeOpacity={0.88}
             >
@@ -252,11 +295,21 @@ export default function TarotCardSelectionScreen() {
       <Modal isVisible={showModal} onBackdropPress={() => setShowModal(false)}>
         <View style={styles.modal}>
           <Text style={styles.modalTitle}>Seçilen Kartlar</Text>
-          <View style={styles.selectedRow}>
+          {deckKind === 'katina' && <Text style={styles.modalCardName}>{cardCount} kart • {Number(advisorPrice) + (cardCount === 3 ? 10 : cardCount === 7 ? 20 : 0)} Ametist</Text>}
+          <ScrollView horizontal contentContainerStyle={styles.selectedRow} showsHorizontalScrollIndicator={false}>
             {selectedData.map(c => (
-              <Image key={c.id} source={resolveAvatar(c.imageUrl) as any} style={styles.modalImage} />
+              <View key={c.id} style={styles.modalCard}>
+                {deckKind === 'iskambil' ? (
+                  <View style={styles.modalImage}><PlayingCard id={c.id} compact /></View>
+                ) : (
+                  <Image source={(deckKind === 'katina' ? KATINA_CARDS[c.id]?.image : deckKind === 'angel' ? ANGEL_CARDS[c.id]?.image : resolveAvatar(c.imageUrl)) as any} style={[styles.modalImage, (deckKind === 'katina' || deckKind === 'angel') && styles.katinaImageFit]} />
+                )}
+                {deckKind === 'katina' && <Text style={styles.modalCardName}>{katinaName(c.id)}</Text>}
+                {deckKind === 'angel' && <Text style={styles.modalCardName}>{ANGEL_CARDS[c.id]?.name}</Text>}
+                {deckKind === 'iskambil' && <Text style={styles.modalCardName}>{playingCardName(c.id)}</Text>}
+              </View>
             ))}
-          </View>
+          </ScrollView>
           <TextInput
             style={styles.input}
             value={comment}
@@ -291,7 +344,16 @@ export default function TarotCardSelectionScreen() {
               showsHorizontalScrollIndicator={false}
               contentContainerStyle={{ paddingVertical: 8 }}
               renderItem={({ item }) => (
-                <Image source={resolveAvatar(item.imageUrl) as any} style={styles.previewImage} />
+                <View>
+                  {deckKind === 'iskambil' ? (
+                    <View style={styles.previewImage}><PlayingCard id={item.id} /></View>
+                  ) : (
+                    <Image source={(deckKind === 'katina' ? KATINA_CARDS[item.id]?.image : deckKind === 'angel' ? ANGEL_CARDS[item.id]?.image : resolveAvatar(item.imageUrl)) as any} style={[styles.previewImage, (deckKind === 'katina' || deckKind === 'angel') && styles.katinaImageFit]} />
+                  )}
+                  {deckKind === 'katina' && <Text style={styles.modalCardName}>{katinaName(item.id)}</Text>}
+                  {deckKind === 'angel' && <Text style={styles.modalCardName}>{ANGEL_CARDS[item.id]?.name}</Text>}
+                  {deckKind === 'iskambil' && <Text style={styles.modalCardName}>{playingCardName(item.id)}</Text>}
+                </View>
               )}
             />
           ) : (
@@ -342,6 +404,18 @@ const styles = StyleSheet.create({
     resizeMode: 'cover',
     backgroundColor: 'transparent',
   },
+  katinaImage: { resizeMode: 'contain', backgroundColor: '#30183c' },
+  angelImage: { backgroundColor: '#f7eef4' },
+  katinaImageFit: { resizeMode: 'contain' },
+  spreadRow: { flexDirection: 'row', marginHorizontal: H_PAD, gap: 8, marginBottom: 12 },
+  spreadOption: { flex: 1, backgroundColor: '#FAEFE6', borderColor: '#D8C8F2', borderWidth: 1, borderRadius: 10, paddingVertical: 8, alignItems: 'center' },
+  spreadSelected: { backgroundColor: PURPLE, borderColor: PURPLE },
+  spreadText: { color: PURPLE, fontSize: 12, fontWeight: '700' },
+  spreadSelectedText: { color: '#fff' },
+  katinaLabel: { position: 'absolute', bottom: 0, left: 0, right: 0, backgroundColor: 'rgba(39, 16, 60, 0.88)', padding: 3 },
+  katinaLabelText: { color: '#fff', textAlign: 'center', fontSize: 11, fontWeight: '700' },
+  modalCard: { alignItems: 'center', flexShrink: 1 },
+  modalCardName: { color: PURPLE, fontWeight: '700', textAlign: 'center', marginTop: 4 },
   badge: {
     position: 'absolute',
     top: 6,
@@ -387,7 +461,9 @@ const styles = StyleSheet.create({
   },
   selectedRow: {
     flexDirection: 'row',
-    justifyContent: 'space-around',
+    justifyContent: 'center',
+    gap: 12,
+    paddingHorizontal: 4,
     marginBottom: 12,
   },
   modalImage: { width: 60, height: 90, borderRadius: 4 },

@@ -11,6 +11,7 @@ import {
   StatusBar,
   Modal,
   Linking,
+  Platform,
 } from 'react-native';
 import DeviceInfo from 'react-native-device-info';
 import { CommonActions } from '@react-navigation/native';
@@ -23,12 +24,13 @@ import {
   EmailNotVerifiedError,
   getCurrentUser,
   login,
+  loginWithApple,
   loginWithGoogle,
   resendVerification,
   syncPushAfterLogin,
   verifyEmail,
 } from '../services/authService';
-import { GOOGLE_WEB_CLIENT_ID } from '../configs/env';
+import { GOOGLE_IOS_CLIENT_ID, GOOGLE_WEB_CLIENT_ID } from '../configs/env';
 import { startSignalR } from '../realTime/startSignalR';
 import { saveToken, saveRefreshToken } from '../utils/storage';
 import SweetAlert from '../components/SweetAlert';
@@ -39,8 +41,9 @@ import { RootStackParamList } from '../types/navigation';
 import PhoneCanvas from '../components/PhoneCanvas';
 import { AUTH_TOP_OFFSET } from '../utils/responsive';
 
-// GOOGLE
+// GOOGLE & APPLE
 import { GoogleSignin, statusCodes } from '@react-native-google-signin/google-signin';
+import { appleAuth } from '@invertase/react-native-apple-authentication';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'Login'>;
 
@@ -71,6 +74,7 @@ export default function LoginScreen({ navigation }: Props) {
   const [consentVisible, setConsentVisible] = useState(false);
   const [consentChecked, setConsentChecked] = useState(false);
   const [pendingGoogle, setPendingGoogle] = useState<{
+    provider: 'google' | 'apple';
     idToken: string;
     displayName?: string | null;
     policyVersion: string;
@@ -90,6 +94,7 @@ export default function LoginScreen({ navigation }: Props) {
     try {
       GoogleSignin.configure({
         webClientId: WEB_CLIENT_ID,
+        iosClientId: GOOGLE_IOS_CLIENT_ID,
         offlineAccess: true, // refresh token gerekiyorsa true kalmalı
       });
       // Silent log('[GSI:init] Google Sign-In OK. clientId =', WEB_CLIENT_ID);
@@ -285,6 +290,7 @@ export default function LoginScreen({ navigation }: Props) {
         const ipAddress = await getPublicIP();
 
         setPendingGoogle({
+          provider: 'google',
           idToken: capturedIdToken || '',
           displayName: capturedDisplayName,
           policyUrl,
@@ -312,12 +318,70 @@ export default function LoginScreen({ navigation }: Props) {
     }
   };
 
+  const handleAppleLogin = async () => {
+    if (Platform.OS !== 'ios' || !appleAuth.isSupported) return;
+    try {
+      setLoading(true);
+      const appleRes = await appleAuth.performRequest({
+        requestedOperation: appleAuth.Operation.LOGIN,
+        requestedScopes: [appleAuth.Scope.FULL_NAME, appleAuth.Scope.EMAIL],
+      });
+      const idToken = appleRes.identityToken;
+      if (!idToken) {
+        setLoading(false);
+        setAlertMessage('Apple oturum bilgisi alınamadı.');
+        setAlertVisible(true);
+        return;
+      }
+      const fullName = [appleRes.fullName?.givenName, appleRes.fullName?.familyName].filter(Boolean).join(' ').trim() || null;
+      const deviceInfo = await DeviceInfo.getModel();
+      const ipAddress = await getPublicIP();
+      try {
+        const res = await loginWithApple({
+          idToken,
+          displayName: fullName,
+          deviceInfo,
+          appVersion,
+          ipAddress,
+          privacyConsent: false,
+        });
+        await persistAndGoHome(res.data.accessToken, res.data.refreshToken);
+      } catch (err: any) {
+        if (err?.response?.status === 428) {
+          const data = err.response?.data || {};
+          setPendingGoogle({
+            provider: 'apple',
+            idToken,
+            displayName: fullName,
+            policyVersion: data.policyVersion || '1',
+            policyUrl: data.policyUrl || '',
+            deviceInfo,
+            ipAddress,
+          });
+          setConsentChecked(false);
+          setConsentVisible(true);
+        } else {
+          setAlertMessage(err?.response?.data?.message || 'Apple ile giriş başarısız oldu.');
+          setAlertVisible(true);
+        }
+      }
+    } catch (e: any) {
+      if (e?.code !== appleAuth.Error.CANCELED) {
+        setAlertMessage('Apple ile giriş tamamlanamadı.');
+        setAlertVisible(true);
+      }
+    } finally {
+      setLoading(false);
+    }
+  };
+
   const confirmConsentAndLogin = async () => {
     if (!pendingGoogle || !pendingGoogle.idToken || !consentChecked) return;
 
     try {
       setLoading(true);
-      const res2 = await loginWithGoogle({
+      const oauthCall = pendingGoogle.provider === 'apple' ? loginWithApple : loginWithGoogle;
+      const res2 = await oauthCall({
         idToken: pendingGoogle.idToken,
         displayName: pendingGoogle.displayName,
         deviceInfo: pendingGoogle.deviceInfo,
@@ -409,6 +473,17 @@ export default function LoginScreen({ navigation }: Props) {
                 >
                   <Text style={styles.socialCustomText}>Google ile devam edin</Text>
                 </TouchableOpacity>
+
+                {Platform.OS === 'ios' && appleAuth.isSupported && (
+                  <TouchableOpacity
+                    style={[styles.socialCustomButton, { backgroundColor: '#111111' }]}
+                    onPress={handleAppleLogin}
+                    activeOpacity={loading ? 1 : 0.85}
+                    disabled={loading}
+                  >
+                    <Text style={styles.socialCustomText}>Apple ile devam edin</Text>
+                  </TouchableOpacity>
+                )}
               </View>
             </View>
           </PhoneCanvas>

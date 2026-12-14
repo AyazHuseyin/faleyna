@@ -15,7 +15,7 @@ export type PurchaseResultDto = {
 export type ConfirmPurchasePayload = {
   productId: string;
   transactionId: string;
-  provider?: 'google_play' | 'revenuecat';
+  provider?: 'google_play' | 'app_store' | 'revenuecat';
   rawPayload?: string | null;
   amount?: string | number | null;
   price?: string | number | null;

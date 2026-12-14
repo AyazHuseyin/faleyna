@@ -30,13 +30,18 @@ class FaleynaMessagingService : FirebaseMessagingService() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             nm.createNotificationChannel(NotificationChannel("faleyna_readings", "Hazır Yorumlar", NotificationManager.IMPORTANCE_DEFAULT))
         }
-        val uri = if (readingId.isNotBlank()) Uri.parse("faleyna://reading/$readingId") else Uri.parse("faleyna://reading/home")
+        val uri = when (remoteMessage.data["kind"]) {
+            "calendar" -> Uri.parse("faleyna://reading/calendar")
+            "sky_event" -> Uri.parse("faleyna://reading/sky")
+            "streak_rescue" -> Uri.parse("faleyna://reading/home")
+            else -> if (readingId.isNotBlank()) Uri.parse("faleyna://reading/$readingId") else Uri.parse("faleyna://reading/home")
+        }
         val openIntent = Intent(Intent.ACTION_VIEW, uri, this, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
         }
         val pending = PendingIntent.getActivity(this, readingId.hashCode(), openIntent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val notification = NotificationCompat.Builder(this, "faleyna_readings")
-            .setSmallIcon(android.R.drawable.ic_dialog_info)
+            .setSmallIcon(R.drawable.ic_notification_confetti)
             .setContentTitle(title)
             .setContentText(body)
             .setAutoCancel(true)

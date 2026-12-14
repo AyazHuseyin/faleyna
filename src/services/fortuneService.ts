@@ -433,6 +433,7 @@ export const getFortuneDetail = async (fortuneId: string): Promise<any> => {
   const combined = rTitle && rMsg ? `${rTitle}\n\n${rMsg}` : rMsg || rTitle || '';
   return {
     id: d.id,
+    kind: d.kind,
     fortuneType: kindName,
     advisorName: adv.name,
     advisorAvatarUrl: adv.avatarUrl,
@@ -517,9 +518,9 @@ export const uploadPalmFortune = async (
   _advisorPrice: number
 ): Promise<any> => {
   try {
-    const valid = images.filter((i) => !!i?.uri).slice(0, 3);
-    if (valid.length < 3) {
-      throw new Error('Lütfen en az 3 avuç içi fotoğrafı seçin.');
+    const valid = images.filter((i) => !!i?.uri).slice(0, 1);
+    if (valid.length < 1) {
+      throw new Error('Lütfen avuç içi fotoğrafını seçin.');
     }
     const quote = await createQuote('palm', advisorId);
     const formData = new FormData();
@@ -532,7 +533,7 @@ export const uploadPalmFortune = async (
         type: img.type || 'image/jpeg',
       } as any);
     });
-    const res = await api.post(`/quotes/${quote.id}/confirm-coffee`, formData, {
+    const res = await api.post(`/quotes/${quote.id}/confirm-palm`, formData, {
       headers: { 'Content-Type': 'multipart/form-data' },
       timeout: 30000,
     });
@@ -544,8 +545,8 @@ export const uploadPalmFortune = async (
 };
 
 /* ---------- Katina / İskambil / Melek Kartları ---------- */
-export const getDeckCards = async (deck: 'katina' | 'iskambil' | 'angel') => {
-  const res = await api.get<Array<{ code: string; assetKey: string; title: string }>>(`/decks/${deck}/cards`);
+export const getDeckCards = async (deck: 'katina' | 'katina_v2' | 'iskambil' | 'angel') => {
+  const res = await api.get<Array<{ code: string; assetKey: string; title: string }>>(`/catalog/decks/${deck}/cards`);
   return (res.data || []).map((c, idx) => ({
     id: idx + 1,
     code: c.code,
@@ -556,14 +557,19 @@ export const getDeckCards = async (deck: 'katina' | 'iskambil' | 'angel') => {
 
 export const sendDeckFortune = async (
   kind: 'katina' | 'iskambil' | 'angel',
-  payload: { advisorId: string | number; selectedCards: string[]; intention?: string }
+  payload: { advisorId: string | number; selectedCards: string[]; intention?: string; expectedAmount?: number }
 ): Promise<any> => {
   try {
-    const quote = await createQuote(kind, payload.advisorId);
+    const quote = kind === 'katina'
+      ? (await api.post('/quotes', { kind, advisor: String(payload.advisorId), cardCount: payload.selectedCards.length })).data
+      : await createQuote(kind, payload.advisorId);
+    if (kind === 'katina' && payload.expectedAmount !== undefined && Number(quote.amount) !== payload.expectedAmount) {
+      throw new Error('Fiyat güncellendi. Güncel fiyatı görmek için yorumcu seçimine dönüp tekrar dene.');
+    }
     const res = await api.post(`/quotes/${quote.id}/confirm`, {
       requestKey: newUuid(),
       note: (payload.intention || '').trim(),
-      cards: payload.selectedCards.slice(0, 3),
+      cards: payload.selectedCards,
     });
     eventBus.emit('balanceGuncellendi', undefined);
     return { success: true, readingId: res.data?.readingId };
@@ -578,9 +584,13 @@ export const sendNumerologyFortune = async (payload: {
   fullName: string;
   birthDate: Date | string;
   focus?: string;
+  expectedAmount?: number;
 }): Promise<any> => {
   try {
     const quote = await createQuote('numerology', payload.advisorId);
+    if (payload.expectedAmount !== undefined && Number(quote.amount) !== payload.expectedAmount) {
+      throw new Error('Fiyat güncellendi. Güncel fiyatı görmek için yorumcu seçimine dönüp tekrar dene.');
+    }
     const note = `Ad Soyad: ${payload.fullName.trim()}\nDoğum Tarihi: ${toYmd(payload.birthDate)}${
       payload.focus?.trim() ? `\nOdak / Niyet: ${payload.focus.trim()}` : ''
     }`;
@@ -651,9 +661,15 @@ export const claimDailyCheckin = async () => {
   return res.data;
 };
 
-export const askPendulum = async (question: string, useAmethyst = false) => {
+export async function getPendulumFreeAvailable(): Promise<boolean> {
+  const { data } = await api.get('/daily/pendulum/status');
+  if (typeof data?.freeAvailable !== 'boolean') throw new Error('Sarkaç hakkı alınamadı.');
+  return data.freeAvailable;
+}
+
+export const askPendulum = async (question: string, useAmethyst = false, requestId?: string) => {
   try {
-    const res = await api.post('/daily/pendulum', { question, useAmethyst });
+    const res = await api.post('/daily/pendulum', { question, useAmethyst, requestId }, { timeout: 30000 });
     if (!res.data?.usedFree) {
       eventBus.emit('balanceGuncellendi', undefined);
     }
@@ -664,6 +680,11 @@ export const askPendulum = async (question: string, useAmethyst = false) => {
       error.needsPayment = true;
       error.insufficientBalance = Boolean(err.response.data.insufficientBalance);
       error.cost = Number(err.response.data.cost ?? 5);
+      throw error;
+    }
+    if (err?.response?.status === 422 || err?.response?.status === 400 || err?.response?.status === 409 || err?.response?.status === 503) {
+      const error: any = new Error(err.response.data?.message || 'Sarkaç yanıtı alınamadı. Lütfen tekrar dene.');
+      error.definitive = err.response.status !== 503;
       throw error;
     }
     throw friendlyError(err);
@@ -685,10 +706,17 @@ export const startConfessionSession = async () => {
 
 export const sendConfessionMessage = async (sessionId: string, message: string, context?: string) => {
   try {
-    const res = await api.post('/daily/confession/message', { sessionId, message, context });
+    const res = await api.post('/daily/confession/message', { sessionId, message, context }, { timeout: 35000 });
     return res.data as { reply: string; remainingMessages: number };
   } catch (err: any) {
-    throw friendlyError(err);
+    const custom: any = friendlyError(err);
+    if (err?.response?.data?.message) {
+      custom.message = err.response.data.message;
+    }
+    if (typeof err?.response?.data?.remainingMessages === 'number') {
+      custom.remainingMessages = err.response.data.remainingMessages;
+    }
+    throw custom;
   }
 };
 
@@ -776,6 +804,11 @@ const fortuneService = {
   claimDailyCheckin,
   askPendulum,
   startConfessionSession,
+  extendConfessionSession: async (id: string, pack: number) => {
+    const res = await api.post(`/daily/confession/${id}/extend/${pack}`);
+    eventBus.emit('balanceGuncellendi', undefined);
+    return res.data as { remainingMessages: number };
+  },
   sendConfessionMessage,
   endConfessionSession,
   searchDreamSymbols,

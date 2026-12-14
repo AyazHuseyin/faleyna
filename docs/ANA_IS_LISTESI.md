@@ -1,5 +1,66 @@
 # Faleyna 2.0 ana iş listesi
 
+## Öncelikli işler
+
+Bu bölümdeki 8 iş, uygulama koduna geçilmeden önce netleştirilmiş teslim kapsamıdır. Her madde tamamlandığında ilgili test ve derleme kanıtıyla işaretlenir. *(Android AAB paketi ayrıca istenmedikçe üretilmez; tüm maddeler bitince backend + TypeScript + Android release derlemesi doğrulanır.)*
+
+- [x] **1. Günlük Mini Burç Uyumu: Sunucuda Kural Bazlı Puanlama + AI Yorumu** ([MiniCompatibilityScorer.cs](../backend/MiniCompatibilityScorer.cs) · [DailyApi.cs](../backend/DailyApi.cs) · [DailyAiRequestWorker.cs](../backend/DailyAiRequestWorker.cs) · [FAL_YORUM_KAYNAKLARI.md](FAL_YORUM_KAYNAKLARI.md) · [GenerationChecks](../tests/GenerationChecks/Program.cs))
+  - **Sorun:** Şu an puanı AI serbest seçtiği için aynı burç çiftinde (ör. Oğlak–Terazi) farklı günlerde sürekli `%84` gibi tekrarlanan puanlar çıkıyor.
+  - **Yapılacaklar:**
+    - [x] Sunucuda (`AstroChart` efemeris verileriyle) günün Ay, Güneş, Venüs, Merkür, Mars konumları, retroları ve burçlar arası açıları/element uyumunu kullanan deterministik puanlama motoru yaz (`55–98` aralığı, ağırlıklar ve açı kuralları belgelenecek).
+    - [x] Puan hesaplamasını sıra bağımsız (`Oğlak–Terazi` = `Terazi–Oğlak`) ve aynı gün için %100 tutarlı yap; gökyüzü değiştikçe puan da gerçek verilere bağlı değişsin.
+    - [x] AI istemine (`DailyAiRequestWorker`) hesaplanan puanı, tarihi ve o gün etkili olan astrolojik faktörleri ver; AI yalnızca bu verilere sadık, doğal, tekrarsız Türkçe yorum yazsın.
+    - [x] İstanbul günü ve burç çifti bazlı yeni önbellek anahtarı (`compat_v3_...`) ile eski kayıtlarla karışmayı önle; eşzamanlı istek ve AI hata durumlarını güvenli ele al.
+  - **Doğrulama:** Farklı günler, ters sıralı çiftler, 14 günlük Oğlak–Terazi değişimi, 78 burç çifti aralığı ve AI istemi kontrolü `GenerationChecks` içinde geçti.
+
+- [x] **2. Canlı Gökyüzü Kaynak & Lisanslarını Sade Bir Yere Taşı** ([SkySourcesModal.tsx](../src/components/SkySourcesModal.tsx) · [SkyExplorer.tsx](../src/screens/SkyExplorer.tsx) · [LiveSkyScreen.tsx](../src/screens/LiveSkyScreen.tsx) · [SettingsTab.tsx](../src/components/ProfileTabs/SettingsTab.tsx))
+  - **Sorun:** `SkyExplorer` üstündeki `ⓘ` simgesi gökyüzü ekranında gereksiz dikkat çekip kalabalık yapıyor.
+  - **Yapılacaklar:**
+    - [x] `SkyExplorer` ekranındaki üst `ⓘ` butonunu kaldır.
+    - [x] HYG yıldız kataloğu, `d3-celestial` (Olaf Frohn BSD-3-Clause) takımyıldız çizimleri ve NASA gezegen bilgi kaynaklarının lisans gerekliliklerini koruyarak, kullanıcıyı yormayan sade bir alana (`SettingsTab` altı bağlantı + `LiveSkyScreen` en altta küçük sade bağlantı → `SkySourcesModal`) taşı.
+    - [x] Tüm lisans metinleri ve bağlantılar (`Linking.openURL` + tam BSD-3 metni) `SkySourcesModal` içinde doğrulandı ve `typecheck` + `assembleRelease` geçti.
+
+- [x] **3. Niyet Çek Metinlerini Doğallaştır** ([DailyAiRequestWorker.cs](../backend/DailyAiRequestWorker.cs) · [036_priority_prompts_and_push.sql](../db/migrations/036_priority_prompts_and_push.sql))
+  - **Sorun:** Mevcut niyet cümleleri zaman zaman yapmacık, soğuk, aşırı süslü ve birbirine benzeyen kalıplar üretiyor.
+  - **Yapılacaklar:**
+    - [x] `DailyAiRequestWorker` içindeki niyet istemini ve 24 maddelik günlük hayat tema havuzunu yenile; yapmacık kozmik kalıplar yasaklandı, sıcak ve sade Türkçe cümle kuralları eklendi.
+    - [x] AI geçici olarak yanıt veremediğinde gösterilen `daily_editorial` (`kind='intention'`) hazır yedek niyetleri 12 doğal cümleyle güncellendi (`036_priority_prompts_and_push.sql`).
+    - [x] İstem kuralları `GenerationChecks` içinde, günlük 5 hak sınırı `DailyApi.cs` + `020/021` akışıyla korundu.
+
+- [x] **4. Dert Köşesi Sohbet Akıcılığı, Bağlam ve Hata Yönetimi** ([ConfessionScreen.tsx](../src/screens/ConfessionScreen.tsx) · [DailyApi.cs](../backend/DailyApi.cs) · [Program.cs](../backend/Program.cs) · [DailyAiRequestWorker.cs](../backend/DailyAiRequestWorker.cs))
+  - **Sorun:** 4 mesajlık bağlam sohbet uzayınca eski ayrıntıları unutuyor; yanıtlar yeterince tatmin edici değil ve sohbeti ilerletecek merak uyandırıcı soru sormuyor; AI zaman aşımında hemen genel hazır cevaba geçiyor.
+  - **Yapılacaklar:**
+    - [x] `ConfessionScreen` ve `DailyApi` bağlam penceresi son 12 mesaja (≤ 3600 karakter, sıfır DB / yalnızca oturum belleği; iç `/internal/confession` hattı eklendi) çıkarıldı.
+    - [x] Sistem promptu sıkı kapsam/kriz/no-AI kuralları korunarak yenilendi: konuya özel sıcak (*"canım"*) yanıt ve hikâyeye bağlı tek takip sorusu kuralı eklendi.
+    - [x] AI yanıt veremediğinde 1 kontrollü yeniden deneme uygulanır; kalıcı arızada kalıp cevaba düşmek yerine HTTP 503 döner, mesaj hakkı `Interlocked.Increment` ile iade edilir ve ekranda kullanıcı taslağı geri yüklenir.
+
+- [x] **5. Dert Köşesi Seansından Çıkış Onayı** ([ConfessionScreen.tsx](../src/screens/ConfessionScreen.tsx) · [Layout.tsx](../src/components/Layout.tsx) · [Header.tsx](../src/components/Header.tsx) · [Footer.tsx](../src/components/Footer.tsx))
+  - **Sorun:** Aktif seansta kullanılmamış mesaj hakkı varken kullanıcı yanlışlıkla geri çıktığında haklar uyarılmadan kayboluyor.
+  - **Yapılacaklar:**
+    - [x] Aktif seansta `remaining > 0` iken uygulama içi geri (`beforeRemove`), Android donanım geri hareketi (`BackHandler`) ve `Header`/`Footer` navigasyon geçişlerinde onay penceresi açılır.
+    - [x] Pencerede kalan mesaj hakkı sayısı ve hakların kaybolacağı uyarısı gösterilir; **"Sohbete Devam Et"** (seansı korur) ile **"Çık"** (seansı sonlandırıp çıkar) sunulur.
+
+- [x] **6. Tüm Fal İstemlerinde Somutluk, Çeşitlilik ve Fotoğraf/Girdi Sadakati** ([036_priority_prompts_and_push.sql](../db/migrations/036_priority_prompts_and_push.sql) · [GeminiReader.cs](../backend/GeminiReader.cs) · [FAL_YORUM_KAYNAKLARI.md](FAL_YORUM_KAYNAKLARI.md))
+  - **Sorun:** Bazı fal yanıtları yuvarlak, genelgeçer ve birbirine benzeyen kalıplar içeriyor.
+  - **Yapılacaklar:**
+    - [x] **Kartlı Fallar (Tarot v3, Katina v3, İskambil v3, Melek v3):** Seçilen kartların gerçek adını, pozisyon rolünü, geleneksel anlamını ve kartlar arası ilişkiyi günlük somut tavsiye ile bağlama kuralları eklendi; kart uydurma yasaklandı.
+    - [x] **Kahve Falı (v3 + `BuildSystemPrompt`):** Türk kahvesi fincan bölgeleri ve yan yana gelen sembol geleneğine dayalı istem eklendi; görünmeyen şekli uydurmama ve geçici fotoğraf silme akışı korundu.
+    - [x] **El Falı (v2 + `BuildSystemPrompt`):** Geleneksel kalp, baş/akıl, yaşam ve kader çizgisi konum/form kuralları eklendi; bulanık fotoğrafı dürüstçe ele alma, ömür/tıbbi iddia yasağı ve geçici fotoğraf silme korundu.
+    - [x] **Astroloji & Rüya (`dream` v3, `natal` v3, `solar` v3, `transit` v3, `compatibility` v3, `career_astro` v2, `lunar` v2, `karmic` v2):** Hesaplanan gerçek dereceler/açılar (`approximate=true` sınırıyla) ve rüya imgelerine sıkı bağlılık, yorumcu mizacı ve kusursuz Türkçe imla zorunluluğu eklendi.
+
+- [x] **7. Numeroloji: Sunucuda Deterministik Hesaplama + Kaynağa Dayalı Yorum** ([NumerologyCalculator.cs](../backend/NumerologyCalculator.cs) · [GeminiReader.cs](../backend/GeminiReader.cs) · [036_priority_prompts_and_push.sql](../db/migrations/036_priority_prompts_and_push.sql) · [FAL_YORUM_KAYNAKLARI.md](FAL_YORUM_KAYNAKLARI.md))
+  - **Sorun:** Numeroloji sayıları sunucuda hesaplanmadığı için AI sayı uydurma veya tutarsız sonuç üretme riski taşıyor.
+  - **Yapılacaklar:**
+    - [x] Sunucuda (`NumerologyCalculator`) Pisagor ekolüne göre Türkçe harf eşlemesi (`Ç, Ğ, İ/I, Ö, Ş, Ü` dahil) ve ana sayı (`11, 22, 33`) korumasıyla **Yaşam Yolu, Kader/İfade, Ruh Güdüsü, Kişilik ve Kişisel Yıl** deterministik hesaplanır ve belgelendi.
+    - [x] `ReadingSafety.PreparePayloadJson` içinde doğum tarihinin PII filtresince silinmeden hesaplanması sağlandı; sayılar ve anlamları hazır `numerology` JSON nesnesiyle AI'a verilip yeni sayı uydurması yasaklandı (`prompt` v2).
+    - [x] Türkçe harfler, Ana Sayılar (`11/22`), tam not ayrıştırma ve PII maskelemesi `GenerationChecks` ile doğrulandı.
+
+- [x] **8. Fal Sonucu Bildirimlerini Fal Türü ve Yorumcuya Göre Kişiselleştir** ([PushCopy.cs](../backend/PushCopy.cs) · [FirebasePush.cs](../backend/FirebasePush.cs) · [BillingHub.cs](../backend/BillingHub.cs) · [036_priority_prompts_and_push.sql](../db/migrations/036_priority_prompts_and_push.sql) · [deploy.sh](../infra/deploy.sh))
+  - **Sorun:** Tüm fal sonuçlarında genel *"Falın hazır! Yorumunu okumak için dokun."* metni gidiyor.
+  - **Yapılacaklar:**
+    - [x] `OutboxDispatcher` → `app.reading_push_context` → `PushCopy.FormatReadingReady` → `FirebasePush` (ve webhook) hattıyla tür ve yorumcu adına göre doğal Türkçe bildirim metni oluşturuldu.
+    - [x] Tür/yorumcu eksik kayıtlar için genel metin korundu; `readingId` yönlendirme sözleşmesi `GenerationChecks` ve `FaleynaMessagingService.kt` / `App.tsx` akışıyla doğrulandı (`assembleRelease` başarılı; canlı push ve DB geçişi sunucu yayını sonrası fiziksel cihazda test edilir).
+
 **7 Aralık 2026 · 36/76 iş tamamlandı, 40 iş açık.** Kişisel sunucuda Docker ile API, PostgreSQL ve bakım worker’ı çalışıyor; `https://api.faleyna.com` üzerinde HTTPS ve SignalR aktif. Mağaza sürümleri ve gerçek sağlayıcı entegrasyonları ayrı teslimlerdir.
 
 Bu belge kişisel depoda tutulur. Kaynakları, ürün sahibinin 30 bölümlük vizyonu, geliştirme paketindeki ana plan revizyon 0.2, eski ürün referansı ve sonraki kararlarıdır. Eski DB veya yedek yoktur. Yeni sistem faleyna.com üzerinde kurulacaktır.

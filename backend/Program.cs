@@ -59,7 +59,45 @@ if (builder.Configuration["ServiceRole"] == "generation")
     builder.Services.AddHostedService<GenerationWorker>();
     builder.Services.AddHostedService<DailyHoroscopeWorker>();
     builder.Services.AddHostedService<DailyAiRequestWorker>();
+    builder.Services.AddHostedService<AstrologyCalendarWorker>();
     using var generation = builder.Build();
+    generation.MapPost("/internal/pendulum", async (PendulumAiRequest input, HttpContext context, ReadingRouter router, CancellationToken ct) =>
+    {
+        var expected = builder.Configuration["Pendulum:Secret"] ?? "";
+        var provided = context.Request.Headers["X-Faleyna-Internal"].ToString();
+        if (!PendulumAi.ValidSecret(expected, provided)) return Results.Unauthorized();
+        var question = (input.Question ?? "").Trim();
+        if (question.Length > 500) return Results.BadRequest();
+        try
+        {
+            var result = PendulumAi.Validate(await router.Read(PendulumAi.Material(question), ct), question.Length > 0);
+            return result is null ? Results.StatusCode(503) : Results.Ok(result);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            return Results.StatusCode(503);
+        }
+    });
+    generation.MapPost("/internal/confession", async (ConfessionAiRequest input, HttpContext context, ReadingRouter router, CancellationToken ct) =>
+    {
+        var expected = builder.Configuration["Pendulum:Secret"] ?? "";
+        var provided = context.Request.Headers["X-Faleyna-Internal"].ToString();
+        if (!PendulumAi.ValidSecret(expected, provided)) return Results.Unauthorized();
+        var recentContext = (input.Context ?? "").Trim();
+        if (recentContext.Length is 0 or > 6000) return Results.BadRequest();
+        try
+        {
+            var material = DailyAiRequestWorker.BuildMaterial("confession", recentContext, "tr");
+            var result = material is null ? null : await router.Read(material, ct);
+            return string.IsNullOrWhiteSpace(result?.Message)
+                ? Results.StatusCode(503)
+                : Results.Ok(new ConfessionAiResponse(result.Message.Trim()));
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            return Results.StatusCode(503);
+        }
+    });
     await ((IHost)generation).RunAsync();
     return;
 }
@@ -74,7 +112,11 @@ builder.Services.AddHttpClient();
 builder.Services.AddSingleton<EmailQueue>();
 builder.Services.AddHostedService<SmtpEmailDispatcher>();
 builder.Services.AddSignalR();
+builder.Services.AddSingleton<FirebasePush>();
+builder.Services.AddSingleton<ApnsPush>();
 builder.Services.AddHostedService<OutboxDispatcher>();
+builder.Services.AddHostedService<AstrologyCalendarNotificationDispatcher>();
+builder.Services.AddHostedService<ProactiveNotificationDispatcher>();
 var app = builder.Build();
 app.UseRateLimiter();
 app.Use(async (context, next) =>
@@ -99,6 +141,7 @@ app.MapAuthApi();
 app.MapProductApi();
 app.MapBillingApi();
 app.MapDaily();
+app.MapAstrologyCalendar();
 app.MapHub<ReadingsHub>("/hubs/readings");
 app.MapPost("/api/v1/astrology/chart", AstroChart.Endpoint).RequireRateLimiting("chart");
 app.MapPost("/api/v1/astrology/solar-return", AstroChart.SolarReturnEndpoint).RequireRateLimiting("chart");

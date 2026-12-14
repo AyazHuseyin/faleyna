@@ -154,6 +154,32 @@ export const loginWithGoogle = async ({
   }
 };
 
+// 🍎 Apple login (iOS Sign in with Apple)
+export const loginWithApple = async ({
+  idToken,
+  displayName,
+  privacyConsent,
+}: GoogleLoginParams) => {
+  try {
+    return await api.post('/auth/oauth', {
+      provider: 'apple',
+      idToken,
+      displayName: displayName || null,
+      policies: privacyConsent ? ALL_POLICIES : [],
+    });
+  } catch (err: any) {
+    if (!privacyConsent && err?.response?.status === 422) {
+      err.response.status = 428;
+      err.response.data = {
+        code: 'PRIVACY_CONSENT_REQUIRED',
+        policyUrl: PRIVACY_URL,
+        policyVersion: '1',
+      };
+    }
+    throw err;
+  }
+};
+
 // ---------------------------------------------
 // Şifre sıfırlama işlemleri
 // ---------------------------------------------

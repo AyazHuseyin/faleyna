@@ -268,7 +268,7 @@ export default function BalanceScreen() {
       const confirmRes = await confirmPurchaseApi({
         productId: sku,
         transactionId,
-        provider: 'google_play',
+        provider: Platform.OS === 'ios' ? 'app_store' : 'google_play',
         rawPayload: raw,
         amount: coins,        // coin adedi
         price: priceNumber,   // fiyat (para)
@@ -400,6 +400,23 @@ export default function BalanceScreen() {
   };
 
 
+  const handleRestorePurchases = async () => {
+    if (purchaseLoading) return;
+    setPurchaseLoading(true);
+    try {
+      await Purchases.restorePurchases();
+      const refreshed = await getMyBalance();
+      setBalance(refreshed);
+      eventBus.emit('balanceGuncellendi', undefined);
+      setAlertMessage('Satın alımlarınız kontrol edildi ve bakiyeniz güncellendi.');
+    } catch {
+      setAlertMessage('Satın alımlar geri yüklenemedi. Lütfen tekrar deneyin.');
+    } finally {
+      setPurchaseLoading(false);
+      setAlertVisible(true);
+    }
+  };
+
   const packages: PurchasePackage[] = [
     { label: '50 Ametist',   price: storeProducts['purchase_50']?.priceString  || '₺25,00',  productId: 'purchase_50' },
     { label: '100 Ametist',  price: storeProducts['purchase_101']?.priceString || '₺45,00',  productId: 'purchase_101' },
@@ -456,6 +473,14 @@ export default function BalanceScreen() {
               <Text style={styles.infoNote}>
                 Günde en fazla {dailyCap} içerik izleyebilirsiniz. Kalan hakkınız: {remainingQuota}
               </Text>
+
+              {Platform.OS === 'ios' && (
+                <TouchableOpacity onPress={handleRestorePurchases} disabled={purchaseLoading} style={{ marginTop: 14, paddingVertical: 6 }}>
+                  <Text style={{ fontSize: 12.5, color: '#5f3d9f', textDecorationLine: 'underline', fontWeight: '600' }}>
+                    Satın Alımları Geri Yükle
+                  </Text>
+                </TouchableOpacity>
+              )}
             </ScrollView>
           </View>
         </View>

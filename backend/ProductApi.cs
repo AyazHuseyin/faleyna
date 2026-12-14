@@ -13,6 +13,8 @@ internal static class ProductApi
         api.MapGet("/catalog/{kind}/advisors", (string kind, int clientVersion, NpgsqlDataSource db, CancellationToken ct) =>
             Catalog(clientVersion, kind, db, ct));
         api.MapGet("/catalog/decks/{deck}/cards", DeckCards);
+        // Released Android clients also request this path; keep both routes equivalent.
+        api.MapGet("/decks/{deck}/cards", DeckCards);
         api.MapGet("/history", History);
         api.MapGet("/notifications", Notifications);
         api.MapGet("/readings/pending", PendingReadings);
@@ -24,6 +26,7 @@ internal static class ProductApi
         api.MapPost("/quotes", CreateQuote);
         api.MapPost("/quotes/{id:guid}/confirm", Confirm);
         api.MapPost("/quotes/{id:guid}/confirm-coffee", ConfirmCoffee);
+        api.MapPost("/quotes/{id:guid}/confirm-palm", ConfirmPalm);
         api.MapPost("/readings/{id:guid}/cancel", Cancel);
         api.MapGet("/wallet", GetWallet);
         api.MapGet("/wallet/quota", GetQuota);
@@ -83,7 +86,7 @@ internal static class ProductApi
     }
 
     private sealed record Offer(string Kind, string Title, string Advisor, string DisplayName, int Amethyst, int DailyFreeSlots, string? Bio = null);
-    internal sealed record QuoteInput(string Kind,string Advisor);
+    internal sealed record QuoteInput(string Kind,string Advisor, int? CardCount = null);
     internal sealed record Confirmation(Guid RequestKey,string? Note,string[]? Cards, ChartInput? Chart,
         SolarReturnInput? SolarReturn, TransitInput? Transit, CompatibilityInput? Compatibility);
     internal sealed record LikeInput(bool Liked);
@@ -97,10 +100,13 @@ internal static class ProductApi
                 or "palm" or "katina" or "iskambil" or "angel" or "numerology" or "career_astro" or "lunar" or "karmic")
             || string.IsNullOrWhiteSpace(input.Advisor) || input.Advisor.Length>100)
             return Results.UnprocessableEntity(new {code="kind_unavailable"});
-        await using var cmd=db.CreateCommand($"SELECT q.id,q.amount,q.expires_at FROM ({AuthSession.Query}) s CROSS JOIN LATERAL app.make_quote(s.account_id,$2,$3) q");
+        if (input.CardCount.HasValue && (input.Kind != "katina" || input.CardCount is not (1 or 3 or 7))) return Results.BadRequest();
+        var function = input.CardCount.HasValue ? "app.make_katina_quote(s.account_id,$2,$3)" : "app.make_quote(s.account_id,$2,$3)";
+        await using var cmd=db.CreateCommand($"SELECT q.id,q.amount,q.expires_at FROM ({AuthSession.Query}) s CROSS JOIN LATERAL {function} q");
         cmd.Parameters.AddWithValue(token);
-        cmd.Parameters.AddWithValue(input.Kind);
+        if (!input.CardCount.HasValue) cmd.Parameters.AddWithValue(input.Kind);
         cmd.Parameters.AddWithValue(input.Advisor);
+        if (input.CardCount.HasValue) cmd.Parameters.AddWithValue(input.CardCount.Value);
         await using var reader=await cmd.ExecuteReaderAsync(ct);
         if (!await reader.ReadAsync(ct)) return Results.Unauthorized();
         return Results.Ok(new {id=reader.GetGuid(0),amount=reader.GetInt64(1),expiresAt=reader.GetDateTime(2)});
@@ -136,6 +142,32 @@ internal static class ProductApi
         var result=await cmd.ExecuteScalarAsync(ct);
         if (result is null) return Results.Unauthorized();
         return result is Guid readingId ? Results.Ok(new {readingId}) : Results.StatusCode(410);
+    }
+
+    private static async Task<IResult> ConfirmPalm(Guid id, HttpContext context, NpgsqlDataSource db, CancellationToken ct)
+    {
+        var size = context.Features.Get<IHttpMaxRequestBodySizeFeature>();
+        if (size is { IsReadOnly: false }) size.MaxRequestBodySize = 3 * 1024 * 1024;
+        var token = AuthSession.TokenHash(context);
+        if (token is null) return Results.Unauthorized();
+        if (!context.Request.HasFormContentType) return Results.BadRequest();
+        var form = await context.Request.ReadFormAsync(ct);
+        if (!Guid.TryParse(form["requestKey"], out var requestKey) || requestKey == Guid.Empty) return Results.BadRequest();
+        var file = form.Files.GetFile("photo1");
+        if (file is null || form.Files.Count != 1 || file.Length is < 4 or > 2_097_152)
+            return Results.UnprocessableEntity(new { code = "invalid_photo" });
+        await using var stream = new MemoryStream((int)file.Length);
+        await file.CopyToAsync(stream, ct);
+        var photo = CoffeePhoto.ForProvider(stream.ToArray());
+        if (photo is null) return Results.UnprocessableEntity(new { code = "invalid_photo" });
+        await using var cmd = db.CreateCommand($"SELECT app.confirm_palm(s.account_id,$2,$3,$4) FROM ({AuthSession.Query}) s");
+        cmd.Parameters.AddWithValue(token);
+        cmd.Parameters.AddWithValue(id);
+        cmd.Parameters.AddWithValue(requestKey);
+        cmd.Parameters.AddWithValue(photo);
+        var result = await cmd.ExecuteScalarAsync(ct);
+        if (result is null) return Results.Unauthorized();
+        return result is Guid readingId ? Results.Ok(new { readingId }) : Results.StatusCode(410);
     }
 
     private static async Task<IResult> ConfirmCoffee(Guid id, HttpContext context, NpgsqlDataSource db, CancellationToken ct)
@@ -441,6 +473,11 @@ internal static class ProductApi
 
         var minVersionCode = config.GetValue<int?>(minKey) ?? defaultMin;
         var latestVersionCode = config.GetValue<int?>(latestKey) ?? defaultLatest;
+        if (p == "android")
+        {
+            latestVersionCode = Math.Max(latestVersionCode, minVersionCode);
+            minVersionCode = latestVersionCode;
+        }
         var storeUrl = string.IsNullOrWhiteSpace(config[urlKey]) ? defaultUrl : config[urlKey]!.Trim();
         var message = string.IsNullOrWhiteSpace(config["App:UpdateMessage"])
             ? "Faleyna’nın yeni sürümü hazır. Devam etmek için lütfen uygulamayı mağazadan güncelleyin."

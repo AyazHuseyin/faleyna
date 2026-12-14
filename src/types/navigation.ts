@@ -86,6 +86,7 @@ export type RootStackParamList = {
     advisorPrice: number;
   };
   LiveSky: undefined;
+  AstrologyCalendar: undefined;
   RisingCalc: undefined;
   DreamDictionary: undefined;
   Pendulum: undefined;

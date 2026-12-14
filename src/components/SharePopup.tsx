@@ -104,9 +104,9 @@ export default function SharePopup(props: SharePopupProps) {
     }
   }, [resolvedTitle, resolvedText]);
 
-  // Açılınca bir kere sistem paylaşımını tetikle
+  // Açılınca Android'de bir kere sistem paylaşımını tetikle (iOS'ta Modal animasyonuyla çakışmaması için manuel buton kullanılır)
   useEffect(() => {
-    if (visible) {
+    if (visible && Platform.OS === 'android') {
       const t = setTimeout(() => openSystemShare(), 120);
       return () => clearTimeout(t);
     }

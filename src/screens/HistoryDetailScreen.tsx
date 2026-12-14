@@ -3,6 +3,8 @@ import { View, Text, StyleSheet, Image, TouchableOpacity, ScrollView } from 'rea
 import Layout from '../components/Layout';
 import Loader from '../components/Loader';
 import SharePopup from '../components/SharePopup';
+import SelectedCardsStrip from '../components/SelectedCardsStrip';
+import StoryCardModal from '../components/StoryCardModal';
 import { getFortuneDetail, submitFortuneFeedback, markFortuneRead } from '../services/fortuneService';
 import { resolveAvatar } from '../utils/avatarResolver';
 import { useFocusEffect } from '@react-navigation/native';
@@ -25,6 +27,7 @@ export default function HistoryDetailScreen({ route, navigation }: Props) {
   const [loading, setLoading] = useState(true);
   const [isLiked, setIsLiked] = useState<boolean | null>(null);
   const [showShare, setShowShare] = useState(false);
+  const [showStory, setShowStory] = useState(false);
 
   // Post-content interstitial
   const [adLoaded, setAdLoaded] = useState(false);
@@ -252,6 +255,9 @@ export default function HistoryDetailScreen({ route, navigation }: Props) {
                     <TouchableOpacity onPress={() => setShowShare(true)} activeOpacity={0.7}>
                       <Ionicons name="share-social-outline" size={28} color="#351a75" />
                     </TouchableOpacity>
+                    <TouchableOpacity onPress={() => setShowStory(true)} activeOpacity={0.8} style={styles.storyChip}>
+                      <Text style={styles.storyChipText}>Story</Text>
+                    </TouchableOpacity>
                   </View>
                 </View>
               </View>
@@ -259,6 +265,7 @@ export default function HistoryDetailScreen({ route, navigation }: Props) {
               <View style={styles.separator} />
 
               <ScrollView style={styles.scrollArea} showsVerticalScrollIndicator={false}>
+                <SelectedCardsStrip kind={fortune.kind} cards={fortune.cards} />
                 <Text style={styles.resultText}>{shareText}</Text>
               </ScrollView>
             </View>
@@ -272,6 +279,22 @@ export default function HistoryDetailScreen({ route, navigation }: Props) {
         onClose={() => setShowShare(false)}
         title={shareTitle}
         text={shareText}
+      />
+      <StoryCardModal
+        visible={showStory}
+        onClose={() => setShowStory(false)}
+        data={
+          fortune
+            ? {
+                variant: 'reading',
+                fortuneType: fortune.fortuneType || 'Fal Yorumu',
+                advisorName: fortune.advisorName || 'Faleyna',
+                kind: fortune.kind,
+                cards: fortune.cards,
+                excerpt: shareText,
+              }
+            : null
+        }
       />
     </View>
   );
@@ -287,7 +310,14 @@ const styles = StyleSheet.create({
   labelRow: { flexDirection: 'row', alignItems: 'center', marginBottom: 4 },
   label: { fontWeight: 'bold', color: '#351a75', minWidth: 80 },
   value: { color: '#333', fontSize: 14 },
-  iconRow: { flexDirection: 'row', gap: 16, marginTop: 10 },
+  iconRow: { flexDirection: 'row', alignItems: 'center', gap: 14, marginTop: 10 },
+  storyChip: {
+    backgroundColor: '#5f3d9f',
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 12,
+  },
+  storyChipText: { color: '#fff', fontSize: 11.5, fontWeight: '700' },
   separator: { height: 1, backgroundColor: '#351a75', opacity: 0.6, marginVertical: 16 },
   scrollArea: { flex: 1 },
   resultText: { fontSize: 15, color: '#351a75', lineHeight: 22 },
