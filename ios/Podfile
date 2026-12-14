@@ -37,5 +37,11 @@ target 'faleyna' do
       :mac_catalyst_enabled => false,
       # :ccache_enabled => true
     )
+    installer.pods_project.targets.each do |target|
+      target.build_configurations.each do |cfg|
+        cfg.build_settings['CODE_SIGNING_ALLOWED'] = 'NO'
+        cfg.build_settings['CODE_SIGNING_REQUIRED'] = 'NO'
+      end
+    end
   end
 end

@@ -60,10 +60,117 @@ jobs:
           security set-key-partition-list -S apple-tool:,apple: -k "$KEYCHAIN_PASS" "$KEYCHAIN_PATH"
           security list-keychain -d user -s "$KEYCHAIN_PATH"
 
-      - name: iOS Archive oluştur
+      - name: App Store Provisioning Profile oluştur ve kur
         env:
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          IOS_DIST_CERT_PASSWORD: ${{ secrets.IOS_DIST_CERT_PASSWORD }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import base64, json, os, subprocess, time, urllib.request, urllib.error, urllib.parse
+
+          runner_temp = os.environ["RUNNER_TEMP"]
+          key_path = os.path.join(runner_temp, "AuthKey_ASC.p8")
+          p12_path = os.path.join(runner_temp, "dist.p12")
+          p12_pass = os.environ["IOS_DIST_CERT_PASSWORD"]
+          key_id = os.environ["ASC_KEY_ID"].strip()
+          issuer_id = os.environ["ASC_ISSUER_ID"].strip()
+          bundle_id = "com.faleyna.app"
+          profile_name = "Faleyna App Store CI"
+
+          def b64u(data: bytes) -> str:
+              return base64.urlsafe_b64encode(data).rstrip(b"=").decode("ascii")
+
+          def der_to_p1363(der: bytes) -> bytes:
+              assert der[0] == 0x30
+              idx = 2 if der[1] < 0x80 else 2 + (der[1] & 0x7F)
+              assert der[idx] == 0x02
+              r_len = der[idx + 1]
+              r = der[idx + 2 : idx + 2 + r_len]
+              idx = idx + 2 + r_len
+              assert der[idx] == 0x02
+              s_len = der[idx + 1]
+              s = der[idx + 2 : idx + 2 + s_len]
+              r = r.lstrip(b"\x00").rjust(32, b"\x00")
+              s = s.lstrip(b"\x00").rjust(32, b"\x00")
+              return r + s
+
+          now = int(time.time())
+          header = b64u(json.dumps({"alg": "ES256", "kid": key_id, "typ": "JWT"}, separators=(",", ":")).encode())
+          payload = b64u(json.dumps({"iss": issuer_id, "iat": now - 10, "exp": now + 600, "aud": "appstoreconnect-v1"}, separators=(",", ":")).encode())
+          signing_input = f"{header}.{payload}".encode("ascii")
+          sig_der = subprocess.check_output(["openssl", "dgst", "-sha256", "-sign", key_path], input=signing_input)
+          jwt_token = f"{header}.{payload}.{b64u(der_to_p1363(sig_der))}"
+
+          def asc(method: str, path: str, body=None):
+              url = f"https://api.appstoreconnect.apple.com{path}"
+              data = json.dumps(body).encode("utf-8") if body is not None else None
+              req = urllib.request.Request(url, data=data, method=method)
+              req.add_header("Authorization", f"Bearer {jwt_token}")
+              if data is not None:
+                  req.add_header("Content-Type", "application/json")
+              try:
+                  with urllib.request.urlopen(req, timeout=30) as resp:
+                      raw = resp.read()
+                      return json.loads(raw.decode("utf-8")) if raw else {}
+              except urllib.error.HTTPError as e:
+                  err_body = e.read().decode("utf-8", errors="replace")
+                  raise RuntimeError(f"ASC {method} {path} -> HTTP {e.code}: {err_body}") from e
+
+          # 1) Extract serial number from dist.p12
+          pem = subprocess.check_output(["openssl", "pkcs12", "-in", p12_path, "-nokeys", "-passin", f"pass:{p12_pass}"])
+          serial_out = subprocess.check_output(["openssl", "x509", "-serial", "-noout"], input=pem).decode().strip()
+          p12_serial = serial_out.split("=")[-1].lstrip("0").upper()
+          print(f"Local Distribution Cert Serial: {p12_serial}")
+
+          # 2) Lookup bundleId resource
+          bundles = asc("GET", f"/v1/bundleIds?filter[identifier]={urllib.parse.quote(bundle_id)}&limit=50")["data"]
+          bundle_res = next((b for b in bundles if b["attributes"]["identifier"] == bundle_id), None)
+          assert bundle_res is not None, f"Bundle ID not found: {bundle_id}"
+          bundle_res_id = bundle_res["id"]
+
+          # 3) Lookup matching Distribution certificate
+          certs = asc("GET", "/v1/certificates?filter[certificateType]=DISTRIBUTION,IOS_DISTRIBUTION&limit=50")["data"]
+          cert_res = next((c for c in certs if c["attributes"].get("serialNumber", "").lstrip("0").upper() == p12_serial), None)
+          if cert_res is None:
+              raise RuntimeError(f"Matching Distribution certificate {p12_serial} not found in App Store Connect")
+          cert_res_id = cert_res["id"]
+          print(f"Matched ASC Certificate ID: {cert_res_id}")
+
+          # 4) Delete any old profile with the same name so capabilities & cert are fresh
+          existing = asc("GET", f"/v1/profiles?filter[name]={urllib.parse.quote(profile_name)}&filter[profileType]=IOS_APP_STORE&limit=50")["data"]
+          for prof in existing:
+              if prof["attributes"]["name"] == profile_name:
+                  asc("DELETE", f"/v1/profiles/{prof['id']}")
+                  print(f"Deleted previous profile: {prof['id']}")
+
+          # 5) Create fresh IOS_APP_STORE provisioning profile (no device UDIDs required!)
+          created = asc("POST", "/v1/profiles", {
+              "data": {
+                  "type": "profiles",
+                  "attributes": {
+                      "name": profile_name,
+                      "profileType": "IOS_APP_STORE",
+                  },
+                  "relationships": {
+                      "bundleId": {"data": {"type": "bundleIds", "id": bundle_res_id}},
+                      "certificates": {"data": [{"type": "certificates", "id": cert_res_id}]},
+                  },
+              }
+          })["data"]
+
+          profile_bytes = base64.b64decode(created["attributes"]["profileContent"])
+          uuid = created["attributes"]["uuid"]
+          profiles_dir = os.path.expanduser("~/Library/MobileDevice/Provisioning Profiles")
+          os.makedirs(profiles_dir, exist_ok=True)
+          profile_file = os.path.join(profiles_dir, f"{uuid}.mobileprovision")
+          with open(profile_file, "wb") as f:
+              f.write(profile_bytes)
+          print(f"Installed App Store Provisioning Profile: {profile_name} ({uuid})")
+          PY
+
+      - name: iOS Archive oluştur
         run: |
           set -euo pipefail
           xcodebuild \
@@ -74,18 +181,9 @@ jobs:
             -archivePath "$RUNNER_TEMP/faleyna.xcarchive" \
             MARKETING_VERSION="${{ inputs.marketing_version }}" \
             CURRENT_PROJECT_VERSION="${{ inputs.build_number }}" \
-            DEVELOPMENT_TEAM="C7772D2A5J" \
-            CODE_SIGN_STYLE=Automatic \
-            -allowProvisioningUpdates \
-            -authenticationKeyPath "$RUNNER_TEMP/AuthKey_ASC.p8" \
-            -authenticationKeyID "$ASC_KEY_ID" \
-            -authenticationKeyIssuerID "$ASC_ISSUER_ID" \
             archive
 
       - name: IPA dışa aktar (App Store Connect)
-        env:
-          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
-          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
         run: |
           set -euo pipefail
           cat > "$RUNNER_TEMP/ExportOptions.plist" <<'EOF'
@@ -98,7 +196,14 @@ jobs:
             <key>teamID</key>
             <string>C7772D2A5J</string>
             <key>signingStyle</key>
-            <string>automatic</string>
+            <string>manual</string>
+            <key>signingCertificate</key>
+            <string>Apple Distribution</string>
+            <key>provisioningProfiles</key>
+            <dict>
+              <key>com.faleyna.app</key>
+              <string>Faleyna App Store CI</string>
+            </dict>
             <key>uploadSymbols</key>
             <true/>
             <key>destination</key>
@@ -111,11 +216,7 @@ jobs:
             -exportArchive \
             -archivePath "$RUNNER_TEMP/faleyna.xcarchive" \
             -exportPath "$RUNNER_TEMP/export" \
-            -exportOptionsPlist "$RUNNER_TEMP/ExportOptions.plist" \
-            -allowProvisioningUpdates \
-            -authenticationKeyPath "$RUNNER_TEMP/AuthKey_ASC.p8" \
-            -authenticationKeyID "$ASC_KEY_ID" \
-            -authenticationKeyIssuerID "$ASC_ISSUER_ID"
+            -exportOptionsPlist "$RUNNER_TEMP/ExportOptions.plist"
 
       - name: TestFlight / App Store Connect'e yükle
         if: ${{ inputs.upload_to_testflight }}
