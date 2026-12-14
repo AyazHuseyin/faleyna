@@ -21,18 +21,28 @@ permissions:
 
 jobs:
   archive-and-upload:
-    runs-on: macos-26
+    runs-on: macos-15
     timeout-minutes: 60
     steps:
-      - name: Xcode 26 SDK doğrula
+      - name: Xcode 26 SDK seç ve doğrula
         run: |
           set -euo pipefail
           XCODE26="$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -n 1 || true)"
-          if [ -n "$XCODE26" ]; then
-            sudo xcode-select -s "$XCODE26/Contents/Developer"
+          if [ -z "$XCODE26" ]; then
+            echo "ERROR: No /Applications/Xcode_26*.app found on runner"
+            ls -la /Applications/Xcode* || true
+            exit 1
           fi
+          sudo xcode-select -s "$XCODE26/Contents/Developer"
+          echo "DEVELOPER_DIR=$XCODE26/Contents/Developer" >> "$GITHUB_ENV"
+          export DEVELOPER_DIR="$XCODE26/Contents/Developer"
           xcodebuild -version
-          xcrun --sdk iphoneos --show-sdk-version
+          SDK_VER="$(xcrun --sdk iphoneos --show-sdk-version)"
+          echo "Active iOS SDK: $SDK_VER"
+          case "$SDK_VER" in
+            26.*|27.*) ;;
+            *) echo "ERROR: Expected iOS 26+ SDK, got $SDK_VER"; exit 1 ;;
+          esac
 
       - name: Depoyu al
         uses: actions/checkout@v4
@@ -192,6 +202,19 @@ jobs:
             MARKETING_VERSION="${{ inputs.marketing_version }}" \
             CURRENT_PROJECT_VERSION="${{ inputs.build_number }}" \
             archive
+
+      - name: Archive paketini yükleme öncesi doğrula
+        run: |
+          set -euo pipefail
+          APP_DIR="$RUNNER_TEMP/faleyna.xcarchive/Products/Applications/faleyna.app"
+          PLIST="$APP_DIR/Info.plist"
+          ICON_NAME="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIconName' "$PLIST")"
+          SDK_NAME="$(/usr/libexec/PlistBuddy -c 'Print :DTSDKName' "$PLIST")"
+          echo "Compiled CFBundleIconName=$ICON_NAME, DTSDKName=$SDK_NAME"
+          test "$ICON_NAME" = "AppIcon"
+          case "$SDK_NAME" in iphoneos26*|iphoneos27*) ;; *) echo "Wrong DTSDKName: $SDK_NAME"; exit 1 ;; esac
+          test -s "$APP_DIR/Assets.car"
+          test -s "$APP_DIR/PrivacyInfo.xcprivacy"
 
       - name: IPA dışa aktar (App Store Connect)
         run: |

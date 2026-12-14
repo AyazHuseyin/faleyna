@@ -1,5 +1,6 @@
 import UIKit
 import UserNotifications
+import AppTrackingTransparency
 import React
 import React_RCTAppDelegate
 import ReactAppDependencyProvider
@@ -7,6 +8,7 @@ import ReactAppDependencyProvider
 @main
 class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationCenterDelegate {
   var window: UIWindow?
+  private var didRequestTracking = false
 
   var reactNativeDelegate: ReactNativeDelegate?
   var reactNativeFactory: RCTReactNativeFactory?
@@ -32,6 +34,18 @@ class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationCenterD
     )
 
     return true
+  }
+
+  func applicationDidBecomeActive(_ application: UIApplication) {
+    guard !didRequestTracking else { return }
+    didRequestTracking = true
+    if #available(iOS 14.5, *) {
+      DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
+        if ATTrackingManager.trackingAuthorizationStatus == .notDetermined {
+          ATTrackingManager.requestTrackingAuthorization { _ in }
+        }
+      }
+    }
   }
 
   func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {

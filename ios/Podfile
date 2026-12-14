@@ -30,6 +30,15 @@ target 'faleyna' do
   )
 
   post_install do |installer|
+    rns_header = File.join(__dir__, '..', 'node_modules', 'react-native-screens', 'ios', 'RNSScreenStackHeaderConfig.mm')
+    if File.exist?(rns_header)
+      src = File.read(rns_header)
+      patched = src
+        .gsub('static constexpr auto DEFAULT_TITLE_FONT_SIZE = @17;', '#define DEFAULT_TITLE_FONT_SIZE @17')
+        .gsub('static constexpr auto DEFAULT_TITLE_LARGE_FONT_SIZE = @34;', '#define DEFAULT_TITLE_LARGE_FONT_SIZE @34')
+      File.write(rns_header, patched) if patched != src
+    end
+
     # https://github.com/facebook/react-native/blob/main/packages/react-native/scripts/react_native_pods.rb#L197-L202
     react_native_post_install(
       installer,
@@ -41,6 +50,22 @@ target 'faleyna' do
       target.build_configurations.each do |cfg|
         cfg.build_settings['CODE_SIGNING_ALLOWED'] = 'NO'
         cfg.build_settings['CODE_SIGNING_REQUIRED'] = 'NO'
+        cfg.build_settings['SWIFT_ENABLE_EXPLICIT_MODULES'] = 'NO'
+
+        dep = cfg.build_settings['IPHONEOS_DEPLOYMENT_TARGET']
+        if dep && dep.to_f > 0 && dep.to_f < 15.1
+          cfg.build_settings['IPHONEOS_DEPLOYMENT_TARGET'] = '15.1'
+        end
+
+        if ['fmt', 'RCT-Folly'].include?(target.name)
+          defs = Array(cfg.build_settings['GCC_PREPROCESSOR_DEFINITIONS'] || ['$(inherited)'])
+          defs << 'FMT_USE_CONSTEVAL=0' unless defs.any? { |d| d.to_s.include?('FMT_USE_CONSTEVAL') }
+          cfg.build_settings['GCC_PREPROCESSOR_DEFINITIONS'] = defs
+
+          cxx = Array(cfg.build_settings['OTHER_CPLUSPLUSFLAGS'] || ['$(inherited)'])
+          cxx << '-DFMT_USE_CONSTEVAL=0' unless cxx.any? { |f| f.to_s.include?('FMT_USE_CONSTEVAL') }
+          cfg.build_settings['OTHER_CPLUSPLUSFLAGS'] = cxx
+        end
       end
     end
   end
