@@ -25,6 +25,8 @@ import DatePicker from 'react-native-date-picker';
 import SelectPicker from '../components/SelectPicker';
 import cityData from '../utils/cityData.json';
 import fortuneService from '../services/fortuneService';
+import { formatLocalHM, toTodayTimeDate } from '../utils/profileBirthDate';
+import { formatCalendarDate } from '../utils/zodiacFromDate';
 import { RootStackParamList } from '../types/navigation';
 
 type SolarReturnRouteProp = RouteProp<RootStackParamList, 'SolarReturn'>;
@@ -44,7 +46,7 @@ export default function SolarReturnScreen() {
   const [modalVisible, setModalVisible] = useState(false);
 
   const [birthDate, setBirthDate] = useState(new Date());
-  const [birthTime, setBirthTime] = useState(new Date());
+  const [birthTime, setBirthTime] = useState(() => toTodayTimeDate(new Date()));
   const [selectedCity, setSelectedCity] = useState<string>('');
   const [selectedDistrict, setSelectedDistrict] = useState<string>('');
   const [selectedGender, setSelectedGender] = useState<string>('');
@@ -89,8 +91,8 @@ export default function SolarReturnScreen() {
       await fortuneService.sendSolarReturnFortune({
         advisorId,
         advisorPrice,
-        birthDate: birthDate.toISOString(),
-        birthTime: birthTime.toTimeString().slice(0, 5),
+        birthDate: formatCalendarDate(birthDate),
+        birthTime: formatLocalHM(birthTime),
         city: selectedCity,
         district: selectedDistrict,
         gender: selectedGender,
@@ -172,11 +174,11 @@ export default function SolarReturnScreen() {
 
                 <Text style={styles.label}>Doğum Saati</Text>
                 <TouchableOpacity
-                  onPress={() => { setTempTime(birthTime); setTimeOpen(true); }}
+                  onPress={() => { setTempTime(toTodayTimeDate(birthTime)); setTimeOpen(true); }}
                   style={styles.input}
                 >
                   <Text>
-                    ⏰ {birthTime.toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' })}
+                    ⏰ {formatLocalHM(birthTime)}
                   </Text>
                 </TouchableOpacity>
 
@@ -285,7 +287,7 @@ export default function SolarReturnScreen() {
               </Pressable>
               <Pressable
                 style={[styles.dpBtn, styles.dpBtnConfirm]}
-                onPress={() => { setBirthTime(tempTime); setTimeOpen(false); }}
+                onPress={() => { setBirthTime(toTodayTimeDate(tempTime)); setTimeOpen(false); }}
               >
                 <Text style={styles.dpBtnConfirmText}>Tamam</Text>
               </Pressable>

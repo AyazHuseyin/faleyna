@@ -25,6 +25,8 @@ import DatePicker from 'react-native-date-picker';
 import SelectPicker from '../components/SelectPicker';
 import cityData from '../utils/cityData.json';
 import fortuneService from '../services/fortuneService';
+import { formatLocalHM, toTodayTimeDate } from '../utils/profileBirthDate';
+import { formatCalendarDate } from '../utils/zodiacFromDate';
 import { RootStackParamList } from '../types/navigation';
 
 type TransitScreenRouteProp = RouteProp<RootStackParamList, 'Transit'>;
@@ -45,7 +47,7 @@ export default function TransitScreen(): React.JSX.Element {
 
   // ---- Form state
   const [birthDate, setBirthDate] = useState(new Date());
-  const [birthTime, setBirthTime] = useState(new Date());
+  const [birthTime, setBirthTime] = useState(() => toTodayTimeDate(new Date()));
   const [selectedCity, setSelectedCity] = useState('');
   const [selectedDistrict, setSelectedDistrict] = useState('');
   const [selectedGender, setSelectedGender] = useState('');
@@ -89,14 +91,14 @@ export default function TransitScreen(): React.JSX.Element {
       await fortuneService.sendTransitFortune({
         advisorId: advisorId.toString(),
         advisorPrice: advisorPrice.toString(),
-        birthDate: birthDate.toISOString(),
-        birthTime: birthTime.toTimeString().slice(0, 5),
+        birthDate: formatCalendarDate(birthDate),
+        birthTime: formatLocalHM(birthTime),
         city: selectedCity,
         district: selectedDistrict,
         gender: selectedGender,
         intention,
-        startDate: startDate.toISOString(),
-        endDate: endDate.toISOString(),
+        startDate: formatCalendarDate(startDate),
+        endDate: formatCalendarDate(endDate),
       });
 
       setAlertMessage('İsteğiniz alındı. Yorumunuz kısa sürde hazır olacak.');
@@ -188,14 +190,10 @@ export default function TransitScreen(): React.JSX.Element {
                 <Text style={styles.label}>Doğum Saati</Text>
                 <TouchableOpacity
                   style={styles.input}
-                  onPress={() => { setTmpBirthTime(birthTime); setOpenBirthTime(true); }}
+                  onPress={() => { setTmpBirthTime(toTodayTimeDate(birthTime)); setOpenBirthTime(true); }}
                 >
                   <Text>
-                    ⏰{' '}
-                    {birthTime.toLocaleTimeString('tr-TR', {
-                      hour: '2-digit',
-                      minute: '2-digit',
-                    })}
+                    ⏰ {formatLocalHM(birthTime)}
                   </Text>
                 </TouchableOpacity>
 
@@ -314,7 +312,7 @@ export default function TransitScreen(): React.JSX.Element {
               </Pressable>
               <Pressable
                 style={[styles.dpBtn, styles.dpBtnConfirm]}
-                onPress={() => { setBirthTime(tmpBirthTime); setOpenBirthTime(false); }}
+                onPress={() => { setBirthTime(toTodayTimeDate(tmpBirthTime)); setOpenBirthTime(false); }}
               >
                 <Text style={styles.dpBtnConfirmText}>Tamam</Text>
               </Pressable>

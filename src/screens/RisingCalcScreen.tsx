@@ -12,7 +12,7 @@ import cityData from '../utils/cityData.json';
 import fortuneService from '../services/fortuneService';
 import { getProfile } from '../services/userService';
 import { formatCalendarDate, parseProfileDate } from '../utils/zodiacFromDate';
-import { displayCalendarDay, profileCalendarDay, normalizeIncomingBirthDate } from '../utils/profileBirthDate';
+import { displayCalendarDay, formatLocalHM, makeTodayTimeDate, normalizeIncomingBirthDate, profileCalendarDay, toTodayTimeDate } from '../utils/profileBirthDate';
 import { RootStackParamList } from '../types/navigation';
 
 const PURPLE = '#5f3d9f';
@@ -21,7 +21,7 @@ const YELLOW = '#e7a96a';
 export default function RisingCalcScreen() {
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
   const [birthDate, setBirthDate] = useState('1996-05-15');
-  const [birthTime, setBirthTime] = useState(new Date(1996, 4, 15, 12, 0));
+  const [birthTime, setBirthTime] = useState(() => makeTodayTimeDate(12, 0));
   const [hasProfileBirthDate, setHasProfileBirthDate] = useState(false);
   const [isTimeKnown, setIsTimeKnown] = useState(true);
   const [selectedCity, setSelectedCity] = useState('İstanbul');
@@ -56,9 +56,7 @@ export default function RisingCalcScreen() {
         }
         const time = profileBirthDate.match(/T(\d{2}):(\d{2})/);
         if (time) {
-          const date = new Date();
-          date.setHours(Number(time[1]), Number(time[2]), 0, 0);
-          setBirthTime(date);
+          setBirthTime(makeTodayTimeDate(Number(time[1]), Number(time[2])));
         }
         if (p?.birthCity && cityData.some(city => city.il === p.birthCity)) {
           setSelectedCity(p.birthCity);
@@ -132,8 +130,8 @@ export default function RisingCalcScreen() {
             </View>
 
             {isTimeKnown && (
-              <TouchableOpacity style={styles.btnInput} onPress={() => { setTempTime(birthTime); setTimeOpen(true); }}>
-                <Text style={styles.btnInputText}>{birthTime.toTimeString().slice(0, 5)}</Text>
+              <TouchableOpacity style={styles.btnInput} onPress={() => { setTempTime(toTodayTimeDate(birthTime)); setTimeOpen(true); }}>
+                <Text style={styles.btnInputText}>{formatLocalHM(birthTime)}</Text>
               </TouchableOpacity>
             )}
 
@@ -216,7 +214,7 @@ export default function RisingCalcScreen() {
               <TouchableOpacity style={styles.pickerCancel} onPress={() => setTimeOpen(false)}>
                 <Text style={styles.pickerBtnText}>İptal</Text>
               </TouchableOpacity>
-              <TouchableOpacity style={styles.pickerConfirm} onPress={() => { setBirthTime(tempTime); setTimeOpen(false); }}>
+              <TouchableOpacity style={styles.pickerConfirm} onPress={() => { setBirthTime(toTodayTimeDate(tempTime)); setTimeOpen(false); }}>
                 <Text style={styles.pickerBtnText}>Tamam</Text>
               </TouchableOpacity>
             </View>

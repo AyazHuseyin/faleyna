@@ -11,6 +11,7 @@ import {
   lookupAdvisorDisplay,
 } from './advisorService';
 import { EUROPE_ISTANBUL, resolveTurkeyCoords } from '../utils/turkeyCoords';
+import { formatCalendarDate } from '../utils/zodiacFromDate';
 import eventBus from '../utils/eventBus';
 
 /* ------------ Types ------------ */
@@ -86,18 +87,18 @@ function istanbulTodayYmd(): string {
   try {
     return new Intl.DateTimeFormat('en-CA', { timeZone: EUROPE_ISTANBUL }).format(new Date());
   } catch {
-    return new Date().toISOString().slice(0, 10);
+    return formatCalendarDate(new Date());
   }
 }
 
 function toYmd(raw?: string | Date | null): string {
   if (!raw) return '1995-01-01';
-  if (raw instanceof Date) return raw.toISOString().slice(0, 10);
+  if (raw instanceof Date) return formatCalendarDate(raw);
   const s = String(raw).trim();
   const m = s.match(/^(\d{4}-\d{2}-\d{2})/);
   if (m) return m[1];
   const parsed = new Date(s);
-  return Number.isNaN(parsed.getTime()) ? '1995-01-01' : parsed.toISOString().slice(0, 10);
+  return Number.isNaN(parsed.getTime()) ? '1995-01-01' : formatCalendarDate(parsed);
 }
 
 function toHms(raw?: string | null): string | null {

@@ -29,6 +29,8 @@ import SharePopup from '../components/SharePopup';
 import SelectPicker from '../components/SelectPicker';
 import cityData from '../utils/cityData.json';
 import fortuneService from '../services/fortuneService';
+import { formatLocalHM, makeTodayTimeDate, toTodayTimeDate } from '../utils/profileBirthDate';
+import { formatCalendarDate } from '../utils/zodiacFromDate';
 import { RootStackParamList } from '../types/navigation';
 import Clipboard from '@react-native-clipboard/clipboard';
 import eventBus from '../utils/eventBus';
@@ -178,14 +180,14 @@ export default function CompatibilityScreen() {
 
   // Partner A
   const [aDate, setADate] = useState(new Date(1990, 0, 1));
-  const [aTime, setATime] = useState(new Date(1990, 0, 1, 12, 0));
+  const [aTime, setATime] = useState(() => makeTodayTimeDate(12, 0));
   const [aTimeUnknown, setATimeUnknown] = useState(false);
   const [aCity, setACity] = useState<string>('');
   const [aDistrict, setADistrict] = useState<string>('');
 
   // Partner B
   const [bDate, setBDate] = useState(new Date(1990, 0, 1));
-  const [bTime, setBTime] = useState(new Date(1990, 0, 1, 12, 0));
+  const [bTime, setBTime] = useState(() => makeTodayTimeDate(12, 0));
   const [bTimeUnknown, setBTimeUnknown] = useState(false);
   const [bCity, setBCity] = useState<string>('');
   const [bDistrict, setBDistrict] = useState<string>('');
@@ -218,12 +220,13 @@ export default function CompatibilityScreen() {
 
   const openTimePicker = (who: 'A' | 'B') => {
     setActivePartner(who);
-    setTempTime(who === 'A' ? aTime : bTime);
+    setTempTime(toTodayTimeDate(who === 'A' ? aTime : bTime));
     setTimeOpen(true);
   };
   const confirmTime = () => {
-    if (activePartner === 'A') setATime(tempTime);
-    if (activePartner === 'B') setBTime(tempTime);
+    const normalized = toTodayTimeDate(tempTime);
+    if (activePartner === 'A') setATime(normalized);
+    if (activePartner === 'B') setBTime(normalized);
     setTimeOpen(false);
   };
 
@@ -258,12 +261,12 @@ export default function CompatibilityScreen() {
   // ✅ Başarılı işlemden sonra formu ilk haline döndür
   const resetForm = () => {
     setADate(new Date(1990, 0, 1));
-    setATime(new Date(1990, 0, 1, 12, 0));
+    setATime(makeTodayTimeDate(12, 0));
     setATimeUnknown(false);
     setACity('');
     setADistrict('');
     setBDate(new Date(1990, 0, 1));
-    setBTime(new Date(1990, 0, 1, 12, 0));
+    setBTime(makeTodayTimeDate(12, 0));
     setBTimeUnknown(false);
     setBCity('');
     setBDistrict('');
@@ -272,7 +275,7 @@ export default function CompatibilityScreen() {
     setDateOpen(false);
     setTimeOpen(false);
     setTempDate(new Date());
-    setTempTime(new Date());
+    setTempTime(makeTodayTimeDate(12, 0));
     setModalVersion(v => v + 1); // modal içini tazele
   };
 
@@ -280,15 +283,15 @@ export default function CompatibilityScreen() {
   const doCalculate = async () => {
     const payload = {
       partnerA: {
-        birthDate: aDate.toISOString(),
-        birthTime: aTimeUnknown ? null : aTime.toTimeString().slice(0, 5),
+        birthDate: formatCalendarDate(aDate),
+        birthTime: aTimeUnknown ? null : formatLocalHM(aTime),
         isTimeKnown: !aTimeUnknown,
         city: aCity,
         district: aDistrict,
       },
       partnerB: {
-        birthDate: bDate.toISOString(),
-        birthTime: bTimeUnknown ? null : bTime.toTimeString().slice(0, 5),
+        birthDate: formatCalendarDate(bDate),
+        birthTime: bTimeUnknown ? null : formatLocalHM(bTime),
         isTimeKnown: !bTimeUnknown,
         city: bCity,
         district: bDistrict,
@@ -462,7 +465,7 @@ export default function CompatibilityScreen() {
                           disabled={aTimeUnknown}
                           onPress={() => openTimePicker('A')}
                         >
-                          <Text>⏰ {!aTimeUnknown ? aTime.toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' }) : '-- : --'}</Text>
+                          <Text>⏰ {!aTimeUnknown ? formatLocalHM(aTime) : '-- : --'}</Text>
                         </TouchableOpacity>
                         <Pressable style={styles.timeUnknownPressable} onPress={() => setATimeUnknown((v) => !v)}>
                           <Checkbox checked={aTimeUnknown} />
@@ -506,7 +509,7 @@ export default function CompatibilityScreen() {
                           disabled={bTimeUnknown}
                           onPress={() => openTimePicker('B')}
                         >
-                          <Text>⏰ {!bTimeUnknown ? bTime.toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' }) : '-- : --'}</Text>
+                          <Text>⏰ {!bTimeUnknown ? formatLocalHM(bTime) : '-- : --'}</Text>
                         </TouchableOpacity>
                         <Pressable style={styles.timeUnknownPressable} onPress={() => setBTimeUnknown((v) => !v)}>
                           <Checkbox checked={bTimeUnknown} />

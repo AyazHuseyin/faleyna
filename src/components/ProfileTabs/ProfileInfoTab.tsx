@@ -11,12 +11,17 @@ import {
   InteractionManager,
 } from 'react-native';
 import DatePicker from 'react-native-date-picker';
-import { Picker } from '@react-native-picker/picker';
 import { getProfile, updateProfile } from '../../services/userService';
 import SweetAlert from '../SweetAlert';
 import Loader from '../Loader';
+import SelectPicker from '../SelectPicker';
 import cityData from '../../utils/cityData.json';
-import { profileCalendarDay, normalizeIncomingBirthDate } from '../../utils/profileBirthDate';
+import {
+  formatLocalHM,
+  normalizeIncomingBirthDate,
+  profileCalendarDay,
+  toTodayTimeDate,
+} from '../../utils/profileBirthDate';
 
 type ProfileInfoTabProps = {
   setLoading: React.Dispatch<React.SetStateAction<boolean>>;
@@ -88,11 +93,12 @@ export default function ProfileInfoTab({ setLoading }: ProfileInfoTabProps) {
         setBirthDate(normalized);
         setBirthCity(data?.birthCity ?? '');
 
-        const initial = normalized ? parseDatePart(normalized) : new Date();
-        setTmpDate(initial);
-        setTmpTime(initial);
-        lastPickedDateRef.current = initial;
-        lastPickedTimeRef.current = initial;
+        const initialDate = normalized ? parseDatePart(normalized) : new Date();
+        const initialTime = normalized ? toTodayTimeDate(normalized) : toTodayTimeDate(new Date());
+        setTmpDate(initialDate);
+        setTmpTime(initialTime);
+        lastPickedDateRef.current = initialDate;
+        lastPickedTimeRef.current = initialTime;
 
         setGender(data?.gender ?? '');
         setRelationship(data?.relationshipStatus ?? '');
@@ -110,12 +116,13 @@ export default function ProfileInfoTab({ setLoading }: ProfileInfoTabProps) {
 
   const onPickDatePress = () => {
     const d = hasBirth ? parseDatePart(birthDate) : new Date();
-    setTmpDate(d);
-    lastPickedDateRef.current = d;
+    const safeDate = new Date(d.getFullYear(), d.getMonth(), d.getDate(), 12, 0, 0, 0);
+    setTmpDate(safeDate);
+    lastPickedDateRef.current = safeDate;
     setOpenDate(true);
   };
   const onPickTimePress = () => {
-    const t = hasBirth ? parseDatePart(birthDate) : new Date();
+    const t = hasBirth ? toTodayTimeDate(birthDate) : toTodayTimeDate(new Date());
     setTmpTime(t);
     lastPickedTimeRef.current = t;
     setOpenTime(true);
@@ -152,6 +159,7 @@ export default function ProfileInfoTab({ setLoading }: ProfileInfoTabProps) {
         style={styles.container}
         contentContainerStyle={styles.content}
         showsVerticalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled"
       >
         <Text style={styles.label}>Ad Soyad</Text>
         <TextInput value={fullName} editable={false} style={styles.disabledInput} />
@@ -169,50 +177,68 @@ export default function ProfileInfoTab({ setLoading }: ProfileInfoTabProps) {
           <Text>{showTime || 'Saat seçiniz'}</Text>
         </Pressable>
 
-        <Text style={styles.label}>Doğum İli</Text>
-        <View style={styles.pickerWrapper}>
-          <Picker selectedValue={birthCity} onValueChange={setBirthCity}>
-            <Picker.Item label="İl seçiniz" value="" />
-            {cityData.map(city => <Picker.Item key={city.il} label={city.il} value={city.il} />)}
-          </Picker>
-        </View>
+        <SelectPicker
+          label="Doğum İli"
+          placeholder="İl seçiniz"
+          selectedValue={birthCity}
+          onValueChange={(v) => setBirthCity(String(v))}
+          items={cityData.map(city => ({ label: city.il, value: city.il }))}
+          containerStyle={styles.pickerField}
+          labelStyle={styles.label}
+          inputStyle={styles.pickerInput}
+        />
 
-        <Text style={styles.label}>Cinsiyet</Text>
-        <View style={styles.pickerWrapper}>
-          <Picker selectedValue={gender} onValueChange={(v) => setGender(v)}>
-            <Picker.Item label="Seçiniz" value="" />
-            <Picker.Item label="Kadın" value="Kadın" />
-            <Picker.Item label="Erkek" value="Erkek" />
-            <Picker.Item label="Belirtmek istemiyorum" value="Belirtmek istemiyorum" />
-          </Picker>
-        </View>
+        <SelectPicker
+          label="Cinsiyet"
+          placeholder="Seçiniz"
+          selectedValue={gender}
+          onValueChange={(v) => setGender(String(v))}
+          items={[
+            { label: 'Kadın', value: 'Kadın' },
+            { label: 'Erkek', value: 'Erkek' },
+            { label: 'Belirtmek istemiyorum', value: 'Belirtmek istemiyorum' },
+          ]}
+          containerStyle={styles.pickerField}
+          labelStyle={styles.label}
+          inputStyle={styles.pickerInput}
+        />
 
-        <Text style={styles.label}>İlişki Durumu</Text>
-        <View style={styles.pickerWrapper}>
-          <Picker selectedValue={relationship} onValueChange={(v) => setRelationship(v)}>
-            <Picker.Item label="Seçiniz" value="" />
-            <Picker.Item label="İlişkisi var" value="İlişkisi var" />
-            <Picker.Item label="Nişanlı" value="Nişanlı" />
-            <Picker.Item label="Evli" value="Evli" />
-            <Picker.Item label="İlişkisi yok" value="İlişkisi yok" />
-            <Picker.Item label="Boşanmış" value="Boşanmış" />
-            <Picker.Item label="Dul" value="Dul" />
-            <Picker.Item label="Platonik" value="Platonik" />
-            <Picker.Item label="Ayrılmış" value="Ayrılmış" />
-          </Picker>
-        </View>
+        <SelectPicker
+          label="İlişki Durumu"
+          placeholder="Seçiniz"
+          selectedValue={relationship}
+          onValueChange={(v) => setRelationship(String(v))}
+          items={[
+            { label: 'İlişkisi var', value: 'İlişkisi var' },
+            { label: 'Nişanlı', value: 'Nişanlı' },
+            { label: 'Evli', value: 'Evli' },
+            { label: 'İlişkisi yok', value: 'İlişkisi yok' },
+            { label: 'Boşanmış', value: 'Boşanmış' },
+            { label: 'Dul', value: 'Dul' },
+            { label: 'Platonik', value: 'Platonik' },
+            { label: 'Ayrılmış', value: 'Ayrılmış' },
+          ]}
+          containerStyle={styles.pickerField}
+          labelStyle={styles.label}
+          inputStyle={styles.pickerInput}
+        />
 
-        <Text style={styles.label}>İş Durumu</Text>
-        <View style={styles.pickerWrapper}>
-          <Picker selectedValue={jobStatus} onValueChange={(v) => setJobStatus(v)}>
-            <Picker.Item label="Seçiniz" value="" />
-            <Picker.Item label="Çalışıyor" value="Çalışıyor" />
-            <Picker.Item label="Okuyor" value="Okuyor" />
-            <Picker.Item label="İş arıyor" value="İş arıyor" />
-            <Picker.Item label="İlgilenmiyor" value="İlgilenmiyor" />
-            <Picker.Item label="İş sahibi" value="İş sahibi" />
-          </Picker>
-        </View>
+        <SelectPicker
+          label="İş Durumu"
+          placeholder="Seçiniz"
+          selectedValue={jobStatus}
+          onValueChange={(v) => setJobStatus(String(v))}
+          items={[
+            { label: 'Çalışıyor', value: 'Çalışıyor' },
+            { label: 'Okuyor', value: 'Okuyor' },
+            { label: 'İş arıyor', value: 'İş arıyor' },
+            { label: 'İlgilenmiyor', value: 'İlgilenmiyor' },
+            { label: 'İş sahibi', value: 'İş sahibi' },
+          ]}
+          containerStyle={styles.pickerField}
+          labelStyle={styles.label}
+          inputStyle={styles.pickerInput}
+        />
 
         <Pressable onPress={handleSave} style={styles.saveButton}>
           <Text style={styles.saveButtonText}>Kaydet</Text>
@@ -250,8 +276,8 @@ export default function ProfileInfoTab({ setLoading }: ProfileInfoTabProps) {
                   InteractionManager.runAfterInteractions(() => {
                     const finalDate = lastPickedDateRef.current || tmpDate;
                     setTmpDate(finalDate);
-                    const baseTime = lastPickedTimeRef.current || tmpTime;
-                    const newStr = `${toYMD(finalDate)}T${toHM(baseTime)}`;
+                    const baseTime = hasBirth ? toTodayTimeDate(birthDate) : (lastPickedTimeRef.current || tmpTime);
+                    const newStr = `${toYMD(finalDate)}T${formatLocalHM(baseTime)}`;
                     setBirthDate(newStr);
                     setOpenDate(false);
                   });
@@ -273,9 +299,13 @@ export default function ProfileInfoTab({ setLoading }: ProfileInfoTabProps) {
             <DatePicker
               date={tmpTime}
               mode="time"
-              is24hourSource="device"                          // cihazın 24s ayarına uy
+              is24hourSource="locale"
               locale="tr"
-              onDateChange={(d) => { setTmpTime(d); lastPickedTimeRef.current = d; }}
+              onDateChange={(d) => {
+                const normalizedTime = toTodayTimeDate(d);
+                setTmpTime(normalizedTime);
+                lastPickedTimeRef.current = normalizedTime;
+              }}
               theme="light"
             />
 
@@ -287,10 +317,10 @@ export default function ProfileInfoTab({ setLoading }: ProfileInfoTabProps) {
                 style={[styles.btn, styles.btnConfirm]}
                 onPress={() => {
                   InteractionManager.runAfterInteractions(() => {
-                    const finalTime = lastPickedTimeRef.current || tmpTime;
+                    const finalTime = toTodayTimeDate(lastPickedTimeRef.current || tmpTime);
                     setTmpTime(finalTime);
                     const baseDate = lastPickedDateRef.current || tmpDate;
-                    const newStr = `${toYMD(baseDate)}T${toHM(finalTime)}`;
+                    const newStr = `${toYMD(baseDate)}T${formatLocalHM(finalTime)}`;
                     setBirthDate(newStr);
                     setOpenTime(false);
                   });
@@ -319,9 +349,13 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12, paddingVertical: 3, fontSize: 16, marginTop: 2,
     backgroundColor: '#eee', color: '#999',
   },
-  pickerWrapper: {
-    borderWidth: 1, borderColor: '#ccc', borderRadius: 10, height: 40,
-    backgroundColor: '#fff', marginTop: 2, overflow: 'hidden', justifyContent: 'center',
+  pickerField: {
+    marginBottom: 0,
+  },
+  pickerInput: {
+    borderRadius: 10,
+    backgroundColor: '#fff',
+    marginTop: 2,
   },
   saveButton: { backgroundColor: '#e7a96a', paddingVertical: 12, borderRadius: 10, marginTop: 10 },
   saveButtonText: { color: '#fff', textAlign: 'center', fontWeight: 'bold', fontSize: 16 },

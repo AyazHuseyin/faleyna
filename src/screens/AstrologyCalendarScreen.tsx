@@ -9,7 +9,7 @@ import SelectPicker from '../components/SelectPicker';
 import SharePopup from '../components/SharePopup';
 import api from '../services/api';
 import { getProfile } from '../services/userService';
-import { normalizeIncomingBirthDate } from '../utils/profileBirthDate';
+import { makeTodayTimeDate, normalizeIncomingBirthDate, toTodayTimeDate } from '../utils/profileBirthDate';
 import { formatCalendarDate, parseProfileDate } from '../utils/zodiacFromDate';
 import { EUROPE_ISTANBUL, resolveTurkeyCoords } from '../utils/turkeyCoords';
 import { useIstanbulDay } from '../utils/istanbulDay';
@@ -56,7 +56,7 @@ export default function AstrologyCalendarScreen() {
       if (parsed) {
         setBirthDate(parsed);
         const parts = date.match(/T(\d{2}):(\d{2})/);
-        if (parts) { parsed.setHours(Number(parts[1]), Number(parts[2])); setBirthTime(parsed); }
+        if (parts) { setBirthTime(makeTodayTimeDate(Number(parts[1]), Number(parts[2]))); }
       }
       if (profile.birthCity) setCity(profile.birthCity);
     }).catch(() => {});
@@ -131,7 +131,7 @@ export default function AstrologyCalendarScreen() {
         <Text style={styles.title}>Gökyüzü sana ne anlatıyor?</Text>
         <Text style={styles.body}>Doğum haritana göre her gün yeni bir transit yorumu. Bir haftalık erişim 100 Ametist.</Text>
         <TouchableOpacity style={styles.field} onPress={() => { setTemporary(birthDate || new Date()); setPicker('date'); }}><Text>{birthDate ? dateLabel(formatCalendarDate(birthDate)) : 'Doğum tarihi seç'}</Text></TouchableOpacity>
-        <TouchableOpacity style={styles.field} onPress={() => { setTemporary(birthTime || new Date()); setPicker('time'); }}><Text>{birthTime ? `${pad(birthTime.getHours())}:${pad(birthTime.getMinutes())}` : 'Doğum saati seç'}</Text></TouchableOpacity>
+        <TouchableOpacity style={styles.field} onPress={() => { setTemporary(toTodayTimeDate(birthTime || new Date())); setPicker('time'); }}><Text>{birthTime ? `${pad(birthTime.getHours())}:${pad(birthTime.getMinutes())}` : 'Doğum saati seç'}</Text></TouchableOpacity>
         <SelectPicker label="Doğum ili" selectedValue={city} onValueChange={value => setCity(String(value))} items={cityData.map(item => ({ label: item.il, value: item.il }))} />
         <TouchableOpacity style={styles.button} disabled={busy} onPress={buy}><Text style={styles.buttonText}>{busy ? 'İşleniyor…' : '7 Günlük Takvimi Başlat · 100 Ametist'}</Text></TouchableOpacity>
       </>}
@@ -154,7 +154,7 @@ export default function AstrologyCalendarScreen() {
           <Icon name="share-2" size={17} color="#5f3d9f" /><Text style={styles.shareText}>Yorumu Paylaş</Text>
         </TouchableOpacity></> : day?.status === 'failed' ? <><Text style={styles.body}>Yorum hazırlanamadı, tekrar deneyebilirsin.</Text><TouchableOpacity style={styles.button} onPress={retry}><Text style={styles.buttonText}>Tekrar Dene</Text></TouchableOpacity></> : <><ActivityIndicator color="#5f3d9f"/><Text style={styles.body}>Yorumun hazırlanıyor…</Text></>}
     </View>}
-    <Modal visible={picker !== null} transparent animationType="fade" onRequestClose={() => setPicker(null)}><View style={styles.overlay}><View style={styles.pickerCard}><DatePicker date={temporary} mode={picker || 'date'} locale="tr" maximumDate={picker === 'date' ? new Date() : undefined} onDateChange={setTemporary} /><TouchableOpacity style={styles.button} onPress={() => { if (picker === 'date') setBirthDate(temporary); else setBirthTime(temporary); setPicker(null); }}><Text style={styles.buttonText}>Tamam</Text></TouchableOpacity><TouchableOpacity onPress={() => setPicker(null)}><Text style={styles.cancel}>Vazgeç</Text></TouchableOpacity></View></View></Modal>
+    <Modal visible={picker !== null} transparent animationType="fade" onRequestClose={() => setPicker(null)}><View style={styles.overlay}><View style={styles.pickerCard}><DatePicker date={temporary} mode={picker || 'date'} locale="tr" is24hourSource={picker === 'time' ? 'locale' : undefined} theme="light" maximumDate={picker === 'date' ? new Date() : undefined} onDateChange={setTemporary} /><TouchableOpacity style={styles.button} onPress={() => { if (picker === 'date') setBirthDate(temporary); else setBirthTime(toTodayTimeDate(temporary)); setPicker(null); }}><Text style={styles.buttonText}>Tamam</Text></TouchableOpacity><TouchableOpacity onPress={() => setPicker(null)}><Text style={styles.cancel}>Vazgeç</Text></TouchableOpacity></View></View></Modal>
     <SharePopup visible={showShare} onClose={() => setShowShare(false)} title={`Astroloji Takvimi · ${dateLabel(selected)}`} text={[day?.title, day?.message].filter(Boolean).join('\n\n')} />
   </ScrollView></Layout>;
 }

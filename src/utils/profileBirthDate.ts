@@ -71,6 +71,37 @@ export function normalizeIncomingBirthDate(raw?: string | null): string {
 }
 
 
+export function formatCalendarDay(value: string) {
+  return value.split('-').reverse().join('.');
+}
+
+export function formatLocalHM(d: Date): string {
+  return toHM(d);
+}
+
+/**
+ * Anchors time-only values on today's local date so iOS UIDatePicker (mode="time")
+ * does not apply pre-2016 Turkey DST (UTC+2 -> UTC+3) +1 hour shifts.
+ */
+export function makeTodayTimeDate(hours = 12, minutes = 0): Date {
+  const now = new Date();
+  return new Date(now.getFullYear(), now.getMonth(), now.getDate(), hours, minutes, 0, 0);
+}
+
+export function toTodayTimeDate(source?: Date | string | null): Date {
+  if (source instanceof Date && !Number.isNaN(source.getTime())) {
+    return makeTodayTimeDate(source.getHours(), source.getMinutes());
+  }
+  if (typeof source === 'string') {
+    const tMatch = source.match(/T(\d{1,2}):(\d{2})/) || source.trim().match(/^(\d{1,2}):(\d{2})/);
+    if (tMatch) {
+      return makeTodayTimeDate(Number(tMatch[1]), Number(tMatch[2]));
+    }
+  }
+  const now = new Date();
+  return makeTodayTimeDate(now.getHours(), now.getMinutes());
+}
+
 /** Calendar fields shared by profile and fortune forms, without Intl or UTC conversion. */
 export function profileCalendarDay(value: string) {
   return value.split('T')[0];
