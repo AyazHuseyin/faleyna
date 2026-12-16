@@ -27,6 +27,7 @@ import { getProfile } from '../services/userService';
 import { watchAdForDailyCard } from '../services/rewardService';
 import { resolveAvatar } from '../utils/avatarResolver';
 import { RootStackParamList } from '../types/navigation';
+import eventBus from '../utils/eventBus';
 
 // AdMob
 import {
@@ -151,6 +152,7 @@ export default function HomeScreen() {
     sunSign: string;
     mercuryRetrograde: boolean;
   } | null>(null);
+  const [calendarUnreadCount, setCalendarUnreadCount] = useState<number>(0);
   const [checkin, setCheckin] = useState<{
     claimedToday: boolean;
     streak: number;
@@ -386,11 +388,23 @@ export default function HomeScreen() {
       setLoading(false);
     }
   }, []);
+  const refreshCalendarUnread = useCallback(() => {
+    fortuneService.getAstrologyCalendarUnreadCount().then(setCalendarUnreadCount).catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    eventBus.on('calendarUnreadRefresh', refreshCalendarUnread);
+    return () => {
+      eventBus.off('calendarUnreadRefresh', refreshCalendarUnread);
+    };
+  }, [refreshCalendarUnread]);
+
   useFocusEffect(useCallback(() => {
     fetchFortuneTypes();
     fortuneService.getLiveSky().then(setSkyCard).catch(() => {});
     fortuneService.getDailyCheckinStatus().then(setCheckin).catch(() => {});
-  }, [fetchFortuneTypes]));
+    refreshCalendarUnread();
+  }, [fetchFortuneTypes, refreshCalendarUnread]));
 
   const [weekOpen, setWeekOpen] = useState(false);
   const [weekError, setWeekError] = useState(false);
@@ -768,6 +782,13 @@ export default function HomeScreen() {
               </View>
               <View style={styles.intentChevronModern}><Text style={styles.intentChevronTextModern}>❯</Text></View>
             </TouchableOpacity>
+            {calendarUnreadCount > 0 && (
+              <View style={styles.skyUnreadBadge} pointerEvents="none">
+                <Text style={styles.skyUnreadBadgeText}>
+                  {calendarUnreadCount > 99 ? '99+' : String(calendarUnreadCount)}
+                </Text>
+              </View>
+            )}
           </View>
 
           {/* Günlük Giriş Serisi */}
@@ -1148,7 +1169,33 @@ const styles = StyleSheet.create({
   cardWrapper: { width: width * 0.65, marginTop: 4, marginRight: 12 },
 
   // Niyet Kartı - Modern
-  intentCardContainerModern: { paddingHorizontal: 16, paddingTop: 10, paddingBottom: 10, marginTop: 0 },
+  intentCardContainerModern: { paddingHorizontal: 16, paddingTop: 10, paddingBottom: 10, marginTop: 0, position: 'relative' },
+  skyUnreadBadge: {
+    position: 'absolute',
+    top: 4,
+    right: 10,
+    minWidth: 22,
+    height: 22,
+    paddingHorizontal: 5,
+    borderRadius: 11,
+    backgroundColor: '#E53935',
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 2,
+    borderColor: '#FFFFFF',
+    elevation: 6,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.25,
+    shadowRadius: 2,
+  },
+  skyUnreadBadgeText: {
+    color: '#FFFFFF',
+    fontSize: 11,
+    fontWeight: '800',
+    includeFontPadding: false,
+    textAlign: 'center',
+  },
   intentCardModern: {
     backgroundColor: '#FAEFE6',
     borderRadius: 22,

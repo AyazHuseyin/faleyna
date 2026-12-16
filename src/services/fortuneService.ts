@@ -768,6 +768,15 @@ export const calculateRisingSign = async (payload: {
   }
 };
 
+export const getAstrologyCalendarUnreadCount = async (): Promise<number> => {
+  try {
+    const res = await api.get<{ unreadCount?: number }>('/astrology-calendar/unread-count');
+    return Number(res.data?.unreadCount || 0);
+  } catch {
+    return 0;
+  }
+};
+
 /* ---------- Export Object ---------- */
 const fortuneService = {
   getFortuneTypes: async (): Promise<any[]> => {
@@ -820,6 +829,7 @@ const fortuneService = {
   getDailyCardStatus,
   getDailyCard,
   getUnreadCount,
+  getAstrologyCalendarUnreadCount,
   markFortuneRead,
 };
 

@@ -54,6 +54,19 @@ internal static class AstrologyCalendarApi
             return Results.Ok(weeks);
         });
 
+        app.MapGet("/api/v1/astrology-calendar/unread-count", async (HttpContext context, NpgsqlDataSource db, CancellationToken ct) =>
+        {
+            var token = AuthSession.TokenHash(context);
+            if (token is null) return Results.Unauthorized();
+            await using var cmd = db.CreateCommand($"""
+                SELECT app.astrology_calendar_unread_count(s.account_id) FROM ({AuthSession.Query}) s
+                """);
+            cmd.Parameters.AddWithValue(token);
+            var scalar = await cmd.ExecuteScalarAsync(ct);
+            if (scalar is null || scalar is DBNull) return Results.Unauthorized();
+            return Results.Ok(new { unreadCount = Convert.ToInt32(scalar) });
+        });
+
         app.MapGet("/api/v1/astrology-calendar/weeks/{weekId:guid}/days", async (Guid weekId, HttpContext context, NpgsqlDataSource db, CancellationToken ct) =>
         {
             var token = AuthSession.TokenHash(context);

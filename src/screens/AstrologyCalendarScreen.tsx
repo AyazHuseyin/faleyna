@@ -13,6 +13,7 @@ import { makeTodayTimeDate, normalizeIncomingBirthDate, toTodayTimeDate } from '
 import { formatCalendarDate, parseProfileDate } from '../utils/zodiacFromDate';
 import { EUROPE_ISTANBUL, resolveTurkeyCoords } from '../utils/turkeyCoords';
 import { useIstanbulDay } from '../utils/istanbulDay';
+import eventBus from '../utils/eventBus';
 import cityData from '../utils/cityData.json';
 
 type Week = { id: string; startDay: string; endDay: string };
@@ -83,7 +84,14 @@ export default function AstrologyCalendarScreen() {
   useEffect(() => {
     if (!isFocused || !week || day?.status !== 'ready') return;
     const markRead = () => {
-      if (AppState.currentState === 'active') void api.post(`/astrology-calendar/weeks/${week.id}/days/${selected}/read`).catch(() => {});
+      if (AppState.currentState === 'active') {
+        void api
+          .post(`/astrology-calendar/weeks/${week.id}/days/${selected}/read`)
+          .then(() => {
+            eventBus.emit('calendarUnreadRefresh', undefined);
+          })
+          .catch(() => {});
+      }
     };
     markRead();
     const timer = setInterval(markRead, 30000);

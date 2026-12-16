@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   View,
   Text,
@@ -9,7 +9,7 @@ import {
 } from 'react-native';
 import Svg, { Circle, Line, Text as SvgText, Defs, RadialGradient, Stop, Path } from 'react-native-svg';
 import ViewShot from 'react-native-view-shot';
-import { useNavigation } from '@react-navigation/native';
+import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import Layout from '../components/Layout';
 import SharePopup from '../components/SharePopup';
@@ -22,6 +22,7 @@ import { zodiacNameFromSlug, zodiacSlugFromDate } from '../utils/zodiacFromDate'
 import { RootStackParamList } from '../types/navigation';
 import SkyExplorer from './SkyExplorer';
 import SkySourcesModal from '../components/SkySourcesModal';
+import eventBus from '../utils/eventBus';
 
 const PURPLE = '#5f3d9f';
 const YELLOW = '#e7a96a';
@@ -82,6 +83,24 @@ export default function LiveSkyScreen() {
   const [exploring, setExploring] = useState(false);
   const [showShare, setShowShare] = useState(false);
   const [sourcesOpen, setSourcesOpen] = useState(false);
+  const [calendarUnreadCount, setCalendarUnreadCount] = useState<number>(0);
+
+  const refreshCalendarUnread = useCallback(() => {
+    fortuneService.getAstrologyCalendarUnreadCount().then(setCalendarUnreadCount).catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    eventBus.on('calendarUnreadRefresh', refreshCalendarUnread);
+    return () => {
+      eventBus.off('calendarUnreadRefresh', refreshCalendarUnread);
+    };
+  }, [refreshCalendarUnread]);
+
+  useFocusEffect(
+    useCallback(() => {
+      refreshCalendarUnread();
+    }, [refreshCalendarUnread])
+  );
 
   useEffect(() => {
     let active = true;
@@ -147,11 +166,23 @@ export default function LiveSkyScreen() {
               </View>
             </View>
 
-            <TouchableOpacity onPress={() => navigation.navigate('AstrologyCalendar')} style={styles.exploreButton}>
-              <Text style={styles.exploreIcon}>✦</Text>
-              <View style={styles.exploreCopy}><Text style={styles.exploreTitle}>Kişisel Astroloji Takvimi</Text><Text style={styles.exploreSubtitle}>Doğum haritana özel 7 günlük yorum</Text></View>
-              <Text style={styles.exploreArrow}>›</Text>
-            </TouchableOpacity>
+            <View style={styles.exploreButtonWrap}>
+              <TouchableOpacity
+                onPress={() => navigation.navigate('AstrologyCalendar')}
+                style={[styles.exploreButton, { marginBottom: 0 }]}
+              >
+                <Text style={styles.exploreIcon}>✦</Text>
+                <View style={styles.exploreCopy}><Text style={styles.exploreTitle}>Kişisel Astroloji Takvimi</Text><Text style={styles.exploreSubtitle}>Doğum haritana özel 7 günlük yorum</Text></View>
+                <Text style={styles.exploreArrow}>›</Text>
+              </TouchableOpacity>
+              {calendarUnreadCount > 0 && (
+                <View style={styles.unreadBadge} pointerEvents="none">
+                  <Text style={styles.unreadBadgeText}>
+                    {calendarUnreadCount > 99 ? '99+' : String(calendarUnreadCount)}
+                  </Text>
+                </View>
+              )}
+            </View>
             <TouchableOpacity onPress={() => setExploring(true)} style={styles.exploreButton} accessibilityRole="button">
               <Text style={styles.exploreIcon}>✦</Text>
               <View style={styles.exploreCopy}>
@@ -349,6 +380,33 @@ export default function LiveSkyScreen() {
 }
 
 const styles = StyleSheet.create({
+  exploreButtonWrap: { position: 'relative', marginBottom: 16 },
+  unreadBadge: {
+    position: 'absolute',
+    top: -6,
+    right: -4,
+    minWidth: 22,
+    height: 22,
+    paddingHorizontal: 5,
+    borderRadius: 11,
+    backgroundColor: '#E53935',
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 2,
+    borderColor: '#FFFFFF',
+    elevation: 6,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.25,
+    shadowRadius: 2,
+  },
+  unreadBadgeText: {
+    color: '#FFFFFF',
+    fontSize: 11,
+    fontWeight: '800',
+    includeFontPadding: false,
+    textAlign: 'center',
+  },
   exploreButton: { backgroundColor: '#38205f', borderColor: '#a989da', borderWidth: 1, borderRadius: 18, marginBottom: 16, paddingVertical: 15, paddingHorizontal: 16, flexDirection: 'row', alignItems: 'center', elevation: 4 },
   exploreIcon: { color: '#ffd78e', fontSize: 28, marginRight: 12 },
   exploreCopy: { flex: 1 },

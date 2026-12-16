@@ -41,7 +41,7 @@ done
   printf '\\endif\n'
   echo 'GRANT USAGE ON SCHEMA app TO faleyna_api;'
   echo 'GRANT EXECUTE ON FUNCTION app.claim_astrology_calendar_notifications(integer),app.finish_astrology_calendar_notification(uuid,date,boolean) TO faleyna_api;'
-  echo 'GRANT EXECUTE ON FUNCTION app.mark_astrology_calendar_read(uuid,uuid,date),app.astrology_calendar_notification_unread(uuid,date) TO faleyna_api;'
+  echo 'GRANT EXECUTE ON FUNCTION app.mark_astrology_calendar_read(uuid,uuid,date),app.astrology_calendar_notification_unread(uuid,date),app.astrology_calendar_unread_count(uuid) TO faleyna_api;'
   echo 'GRANT EXECUTE ON FUNCTION app.purchase_astrology_week(uuid,uuid,jsonb),app.astrology_calendar_weeks(uuid),app.astrology_calendar_days(uuid,uuid),app.retry_astrology_calendar_day(uuid,uuid,date) TO faleyna_api;'
   echo 'GRANT SELECT ON app.kind,app.offering,app.advisor,app.advisor_profile,app.session,app.reading,app.result,app.migration TO faleyna_api;'
   printf "SELECT NOT EXISTS(SELECT FROM pg_roles WHERE rolname='faleyna_worker') AS needed \\gset\n"

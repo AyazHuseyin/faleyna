@@ -7,6 +7,7 @@ type EventMap = {
   fortuneNew: void;
   unreadRefresh: void;
   fortuneRead: void;
+  calendarUnreadRefresh: void;
 
   // 🔌 signalr durum
   signalRConnected: void;
