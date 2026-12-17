@@ -16,8 +16,10 @@ import SweetAlert from '../SweetAlert';
 import Loader from '../Loader';
 import SelectPicker from '../SelectPicker';
 import cityData from '../../utils/cityData.json';
+import eventBus from '../../utils/eventBus';
 import {
   formatLocalHM,
+  getMissingProfileFields,
   normalizeIncomingBirthDate,
   profileCalendarDay,
   toTodayTimeDate,
@@ -79,6 +81,13 @@ export default function ProfileInfoTab({ setLoading }: ProfileInfoTabProps) {
   const parsedDisplay = hasBirth ? parseDatePart(birthDate) : undefined;
   const showDate = profileCalendarDay(birthDate);
   const showTime = hasBirth && parsedDisplay ? toHM(parsedDisplay) : '';
+  const missingFields = getMissingProfileFields({
+    birthDate,
+    birthCity,
+    gender,
+    relationshipStatus: relationship,
+    jobStatus,
+  });
 
   useEffect(() => {
     const loadProfile = async () => {
@@ -141,6 +150,7 @@ export default function ProfileInfoTab({ setLoading }: ProfileInfoTabProps) {
       };
 
       const result = await updateProfile(payload);
+      eventBus.emit('profileGuncellendi', undefined);
       setAlertMessage(result?.message || 'Profil güncellendi.');
     } catch {
       setAlertMessage('Profil güncellenirken hata oluştu.');
@@ -161,6 +171,18 @@ export default function ProfileInfoTab({ setLoading }: ProfileInfoTabProps) {
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
       >
+        {!localLoading && missingFields.length > 0 && (
+          <View style={styles.missingNoticeBox}>
+            <Text style={styles.missingNoticeTitle}>
+              Profilin eksik ({missingFields.length} alan)
+            </Text>
+            <Text style={styles.missingNoticeText}>
+              Sana özel gökyüzü, burç ve fal yorumlarının eksiksiz açılması için şu bilgileri tamamla:{' '}
+              {missingFields.join(', ')}.
+            </Text>
+          </View>
+        )}
+
         <Text style={styles.label}>Ad Soyad</Text>
         <TextInput value={fullName} editable={false} style={styles.disabledInput} />
 
@@ -339,6 +361,25 @@ export default function ProfileInfoTab({ setLoading }: ProfileInfoTabProps) {
 const styles = StyleSheet.create({
   container: { width: '100%' },
   content: { width: '100%', paddingHorizontal: 10 },
+  missingNoticeBox: {
+    backgroundColor: '#f4ecfb',
+    borderWidth: 1,
+    borderColor: '#d6c2ee',
+    borderRadius: 12,
+    padding: 12,
+    marginBottom: 8,
+  },
+  missingNoticeTitle: {
+    color: '#5f3d9f',
+    fontSize: 14,
+    fontWeight: '700',
+    marginBottom: 4,
+  },
+  missingNoticeText: {
+    color: '#4c386e',
+    fontSize: 12.5,
+    lineHeight: 18,
+  },
   label: { marginTop: 5, fontSize: 13, fontWeight: '600', color: '#5f3d9f' },
   input: {
     borderWidth: 1, borderColor: '#ccc', borderRadius: 10,

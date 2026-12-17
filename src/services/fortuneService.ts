@@ -12,6 +12,7 @@ import {
 } from './advisorService';
 import { EUROPE_ISTANBUL, resolveTurkeyCoords } from '../utils/turkeyCoords';
 import { formatCalendarDate } from '../utils/zodiacFromDate';
+import { formatLocalHM } from '../utils/profileBirthDate';
 import eventBus from '../utils/eventBus';
 
 /* ------------ Types ------------ */
@@ -746,7 +747,7 @@ export const calculateRisingSign = async (payload: {
         payload.isTimeKnown && payload.birthTime
           ? toHms(
               payload.birthTime instanceof Date
-                ? payload.birthTime.toTimeString().slice(0, 5)
+                ? formatLocalHM(payload.birthTime)
                 : payload.birthTime
             )
           : null,

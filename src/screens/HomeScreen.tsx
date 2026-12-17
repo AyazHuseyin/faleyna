@@ -27,6 +27,7 @@ import { getProfile } from '../services/userService';
 import { watchAdForDailyCard } from '../services/rewardService';
 import { resolveAvatar } from '../utils/avatarResolver';
 import { RootStackParamList } from '../types/navigation';
+import { getMissingProfileFields } from '../utils/profileBirthDate';
 import eventBus from '../utils/eventBus';
 
 // AdMob
@@ -100,6 +101,7 @@ function Overlay({
 
 const PURPLE = '#5f3d9f';
 const YELLOW = '#e7a96a';
+let profilePromptShownThisSession = false;
 
 export default function HomeScreen() {
   const navigation = useNavigation<NavigationProp>();
@@ -153,6 +155,8 @@ export default function HomeScreen() {
     mercuryRetrograde: boolean;
   } | null>(null);
   const [calendarUnreadCount, setCalendarUnreadCount] = useState<number>(0);
+  const [missingProfileFields, setMissingProfileFields] = useState<string[]>([]);
+  const [profilePromptOpen, setProfilePromptOpen] = useState(false);
   const [checkin, setCheckin] = useState<{
     claimedToday: boolean;
     streak: number;
@@ -392,19 +396,38 @@ export default function HomeScreen() {
     fortuneService.getAstrologyCalendarUnreadCount().then(setCalendarUnreadCount).catch(() => {});
   }, []);
 
+  const refreshProfileCompleteness = useCallback(() => {
+    getProfile()
+      .then((profile) => {
+        const missing = getMissingProfileFields(profile);
+        setMissingProfileFields(missing);
+        if (missing.length > 0 && !profilePromptShownThisSession) {
+          profilePromptShownThisSession = true;
+          setProfilePromptOpen(true);
+        }
+        if (missing.length === 0) {
+          setProfilePromptOpen(false);
+        }
+      })
+      .catch(() => {});
+  }, []);
+
   useEffect(() => {
     eventBus.on('calendarUnreadRefresh', refreshCalendarUnread);
+    eventBus.on('profileGuncellendi', refreshProfileCompleteness);
     return () => {
       eventBus.off('calendarUnreadRefresh', refreshCalendarUnread);
+      eventBus.off('profileGuncellendi', refreshProfileCompleteness);
     };
-  }, [refreshCalendarUnread]);
+  }, [refreshCalendarUnread, refreshProfileCompleteness]);
 
   useFocusEffect(useCallback(() => {
     fetchFortuneTypes();
     fortuneService.getLiveSky().then(setSkyCard).catch(() => {});
     fortuneService.getDailyCheckinStatus().then(setCheckin).catch(() => {});
     refreshCalendarUnread();
-  }, [fetchFortuneTypes, refreshCalendarUnread]));
+    refreshProfileCompleteness();
+  }, [fetchFortuneTypes, refreshCalendarUnread, refreshProfileCompleteness]));
 
   const [weekOpen, setWeekOpen] = useState(false);
   const [weekError, setWeekError] = useState(false);
@@ -737,6 +760,32 @@ export default function HomeScreen() {
             showsHorizontalScrollIndicator={false}
             contentContainerStyle={styles.fortuneScrollWrapper}
           />
+
+          {/* Profil Tamamlama Hatırlatıcısı */}
+          {missingProfileFields.length > 0 && (
+            <View style={styles.intentCardContainerModern}>
+              <TouchableOpacity
+                onPress={() => navigation.navigate('Profile')}
+                activeOpacity={0.9}
+                style={[styles.intentCardModern, styles.profilePromptCard]}
+              >
+                <View style={styles.intentBadgeModern}>
+                  <Text style={styles.intentBadgeTextModern}>👤</Text>
+                </View>
+                <View style={styles.intentContentModern}>
+                  <Text style={styles.intentTitleModern}>Profilini Tamamla</Text>
+                  <Text style={styles.intentSubtitleModern} numberOfLines={2}>
+                    {`Eksik: ${missingProfileFields.slice(0, 3).join(', ')}${
+                      missingProfileFields.length > 3 ? ` +${missingProfileFields.length - 3}` : ''
+                    } — Kişisel yorumlarını aç`}
+                  </Text>
+                </View>
+                <View style={styles.intentChevronModern}>
+                  <Text style={styles.intentChevronTextModern}>❯</Text>
+                </View>
+              </TouchableOpacity>
+            </View>
+          )}
 
           {/* Kişisel Kartım */}
           <View style={styles.intentCardContainerModern}>
@@ -1105,6 +1154,41 @@ export default function HomeScreen() {
         }
       />
 
+      <Overlay
+        visible={profilePromptOpen}
+        onBackgroundPress={() => setProfilePromptOpen(false)}
+        variant="card"
+      >
+        <View style={styles.profileModalWrap}>
+          <Text style={styles.modalTitle}>Profilini Tamamla ✨</Text>
+          <Text style={styles.modalText}>
+            Doğum tarihi, saati ve profil bilgilerini eklemeden sana özel gökyüzü, yükselen ve kişisel yorumların bir kısmını göremezsin.
+          </Text>
+          <View style={styles.missingChipsRow}>
+            {missingProfileFields.map((field) => (
+              <View key={field} style={styles.missingChip}>
+                <Text style={styles.missingChipText}>{field}</Text>
+              </View>
+            ))}
+          </View>
+          <TouchableOpacity
+            onPress={() => {
+              setProfilePromptOpen(false);
+              navigation.navigate('Profile');
+            }}
+            style={styles.modalBtnShare}
+          >
+            <Text style={styles.modalBtnShareText}>Profili Şimdi Tamamla</Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            onPress={() => setProfilePromptOpen(false)}
+            style={styles.profileSkipBtn}
+          >
+            <Text style={styles.profileSkipText}>Şimdilik Geç</Text>
+          </TouchableOpacity>
+        </View>
+      </Overlay>
+
       {loading && <Loader visible={true} />}
     </View>
   );
@@ -1351,4 +1435,44 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   luckyText: { fontSize: 12, fontWeight: '600', color: PURPLE },
+  profilePromptCard: {
+    borderWidth: 1.5,
+    borderColor: '#c9b3e6',
+    backgroundColor: '#f7f0fd',
+  },
+  profileModalWrap: {
+    alignItems: 'center',
+    paddingVertical: 4,
+  },
+  missingChipsRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+    justifyContent: 'center',
+    marginTop: 12,
+    marginBottom: 8,
+  },
+  missingChip: {
+    backgroundColor: '#f2eaf8',
+    borderWidth: 1,
+    borderColor: '#d7c3ec',
+    borderRadius: 12,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+  },
+  missingChipText: {
+    color: PURPLE,
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  profileSkipBtn: {
+    marginTop: 10,
+    paddingVertical: 8,
+    paddingHorizontal: 16,
+  },
+  profileSkipText: {
+    color: '#6b5e7a',
+    fontSize: 13,
+    fontWeight: '600',
+  },
 });

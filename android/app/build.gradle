@@ -22,8 +22,8 @@ android {
         applicationId "com.faleyna"
         minSdk rootProject.ext.minSdkVersion
         targetSdk rootProject.ext.targetSdkVersion
-        versionCode 86
-        versionName "2.0.17"
+        versionCode 87
+        versionName "2.0.18"
         missingDimensionStrategy 'store', 'play'
     }
     signingConfigs {

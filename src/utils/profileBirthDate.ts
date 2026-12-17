@@ -110,3 +110,21 @@ export function profileCalendarDay(value: string) {
 export function displayCalendarDay(value: string) {
   return value.split('-').reverse().join('.');
 }
+
+export function getMissingProfileFields(
+  profile?: {
+    birthDate?: string | null;
+    birthCity?: string | null;
+    gender?: string | null;
+    relationshipStatus?: string | null;
+    jobStatus?: string | null;
+  } | null
+): string[] {
+  const missing: string[] = [];
+  if (!normalizeIncomingBirthDate(profile?.birthDate)) missing.push('Doğum Tarihi');
+  if (!profile?.birthCity?.trim()) missing.push('Doğum İli');
+  if (!profile?.gender?.trim()) missing.push('Cinsiyet');
+  if (!profile?.relationshipStatus?.trim()) missing.push('İlişki Durumu');
+  if (!profile?.jobStatus?.trim()) missing.push('İş Durumu');
+  return missing;
+}
